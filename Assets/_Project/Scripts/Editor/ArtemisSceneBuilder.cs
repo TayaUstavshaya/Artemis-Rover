@@ -685,10 +685,32 @@ namespace ArtemisRover.Editor
             beam.GetComponent<MeshRenderer>().sharedMaterial = mats.extractionBeam;
             beam.SetActive(false);
 
+            // Реактивный шлейф и свет для финальной катсцены старта
+            var exhaustGo = new GameObject("LaunchExhaust");
+            exhaustGo.transform.SetParent(model.transform, false);
+            exhaustGo.transform.localPosition = new Vector3(0f, 0.35f, 0f);
+            ParticleSystem exhaustPs = ConfigurePlumeParticles(exhaustGo, mats.particleSpark, 12f, 90f, 1.1f);
+            exhaustGo.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+            var exMain = exhaustPs.main;
+            exMain.startColor = new Color(1f, 0.65f, 0.2f, 0.85f);
+
+            var launchLtGo = new GameObject("LaunchLight");
+            launchLtGo.transform.SetParent(model.transform, false);
+            launchLtGo.transform.localPosition = new Vector3(0f, 0.8f, 0f);
+            Light launchLt = launchLtGo.AddComponent<Light>();
+            launchLt.type = LightType.Point;
+            launchLt.range = 45f;
+            launchLt.intensity = 12f;
+            launchLt.color = new Color(1f, 0.72f, 0.3f);
+            launchLt.enabled = false;
+
             var zone = root.AddComponent<LandingPadZone>();
             zone.config = config;
             zone.beaconLight = lt;
             zone.extractionBeam = beam;
+            zone.launchRocketVisual = model.transform;
+            zone.launchExhaust = exhaustPs;
+            zone.launchLight = launchLt;
 
             string path = PrefabDir + "/LandingModule.prefab";
             GameObject prefab = PrefabUtility.SaveAsPrefabAsset(root, path);
@@ -854,7 +876,7 @@ namespace ArtemisRover.Editor
             if (xrOriginComp != null)
             {
                 xrOriginComp.RequestedTrackingOriginMode = XROrigin.TrackingOriginMode.Device;
-                xrOriginComp.CameraYOffset = 1.00f;
+                xrOriginComp.CameraYOffset = 0.94f;
             }
             var charCtrl = xrOriginObj.GetComponent<CharacterController>();
             if (charCtrl != null) charCtrl.enabled = false;
@@ -863,7 +885,7 @@ namespace ArtemisRover.Editor
             Camera mainCam = null;
             if (camOffset != null)
             {
-                camOffset.localPosition = new Vector3(0f, 1.00f, 0f); // уровень глаз ~2.32м (над панелью, через лобовое стекло)
+                camOffset.localPosition = new Vector3(0f, 0.94f, -0.02f); // уровень глаз в кресле пилота (~2.26м)
                 camOffset.gameObject.AddComponent<DesktopCameraLook>();
 
                 Transform camTr = camOffset.Find("Main Camera");
@@ -933,13 +955,13 @@ namespace ArtemisRover.Editor
             }
 
             // ---- Диегетический UI приборной панели (CockpitHUD) ----
-            CockpitUIController cockpitUi = BuildCockpitHud(root.transform, mainCam, controller, status, tools, motion);
+            CockpitUIController cockpitUi = BuildCockpitHud(root.transform, mainCam, controller, status, tools, motion, mats);
 
             // ---- Интерактивный 3D-рычаг передач в кокпите ----
             BuildCockpitGearLever(root.transform, controller, mats);
 
             // ---- Пространственное меню (MenuCanvas) ----
-            MenuUIController menuUi = BuildMenuCanvas(root.transform, mainCam, motion);
+            MenuUIController menuUi = BuildMenuCanvas(root.transform, mainCam, motion, status);
 
             // Перенесём ссылки для быстрого поиска из BuildMainScene через временный маркер-компонент? Нет,
             // они все находятся как прямые компоненты на префабе или GetComponentInChildren!
@@ -1002,24 +1024,46 @@ namespace ArtemisRover.Editor
         // ------------------------------------------------------------------ Построение UI кокпита
 
         private static CockpitUIController BuildCockpitHud(
-            Transform roverRoot, Camera cam, RoverController rover, RoverStatus status, RoverTools tools, FuturiftMotionController motion)
+            Transform roverRoot, Camera cam, RoverController rover, RoverStatus status, RoverTools tools, FuturiftMotionController motion, MatPack mats)
         {
+            // Физический корпус монитора и опора на торпедо кокпита (чтобы HUD не «висел в воздухе»)
+            GameObject hudBacking = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            hudBacking.name = "HudBacking";
+            hudBacking.transform.SetParent(roverRoot, false);
+            hudBacking.transform.localPosition = new Vector3(0f, 2.013f, 0.794f);
+            hudBacking.transform.localRotation = Quaternion.Euler(26f, 0f, 0f);
+            hudBacking.transform.localScale = new Vector3(0.87f, 0.34f, 0.022f);
+            Object.DestroyImmediate(hudBacking.GetComponent<Collider>());
+            hudBacking.layer = 2;
+            hudBacking.GetComponent<MeshRenderer>().sharedMaterial = mats.screen;
+
+            GameObject hudStand = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            hudStand.name = "HudStand";
+            hudStand.transform.SetParent(roverRoot, false);
+            hudStand.transform.localPosition = new Vector3(0f, 1.92f, 0.80f);
+            hudStand.transform.localRotation = Quaternion.Euler(10f, 0f, 0f);
+            hudStand.transform.localScale = new Vector3(0.34f, 0.12f, 0.08f);
+            Object.DestroyImmediate(hudStand.GetComponent<Collider>());
+            hudStand.layer = 2;
+            hudStand.GetComponent<MeshRenderer>().sharedMaterial = mats.screen;
+
             GameObject canvasGo = new GameObject("CockpitHUD");
             canvasGo.transform.SetParent(roverRoot, false);
-            // Над приборной панелью, наклонён к глазам пилота без пересечения с козырьком
-            canvasGo.transform.localPosition = new Vector3(0f, 2.13f, 0.67f);
-            canvasGo.transform.localRotation = Quaternion.Euler(24f, 0f, 0f);
-            canvasGo.transform.localScale = Vector3.one * 0.0008f;
+            // Жёстко закреплён на торпедо перед пилотом
+            canvasGo.transform.localPosition = new Vector3(0f, 2.02f, 0.78f);
+            canvasGo.transform.localRotation = Quaternion.Euler(26f, 0f, 0f);
+            canvasGo.transform.localScale = Vector3.one * 0.00072f;
 
             Canvas c = canvasGo.AddComponent<Canvas>();
             c.renderMode = RenderMode.WorldSpace;
             c.worldCamera = cam;
             c.sortingOrder = 5;
             var rt = canvasGo.GetComponent<RectTransform>();
-            rt.sizeDelta = new Vector2(1180f, 400f);
+            rt.sizeDelta = new Vector2(1180f, 450f);
 
             canvasGo.AddComponent<CanvasScaler>();
-            canvasGo.AddComponent<TrackedDeviceGraphicRaycaster>(); // кнопки передач R/N/D1/D2 кликабельны VR-лучом и мышью
+            canvasGo.AddComponent<TrackedDeviceGraphicRaycaster>(); // кнопки кликабельны VR-лучом и мышью
+            canvasGo.AddComponent<DesktopGraphicRaycaster>();
 
             // Фон панели
             Image bg = canvasGo.AddComponent<Image>();
@@ -1033,7 +1077,7 @@ namespace ArtemisRover.Editor
             ui.motion = motion;
 
             // --- Левый блок: РАДАР ---
-            RectTransform radarBox = MakePanel(rt, "RadarPanel", new Vector2(-420f, 0f), new Vector2(260f, 340f), new Color(0.04f, 0.11f, 0.17f, 0.95f));
+            RectTransform radarBox = MakePanel(rt, "RadarPanel", new Vector2(-420f, 26f), new Vector2(260f, 340f), new Color(0.04f, 0.11f, 0.17f, 0.95f));
             MakeLabel(radarBox, "RadarTitle", "СЕЙСМО-РАДАР", new Vector2(0f, 145f), new Vector2(240f, 34f), 20, TextAnchor.MiddleCenter, new Color(0.35f, 0.9f, 1f));
 
             RectTransform radarDisk = MakePanel(radarBox, "RadarDisk", new Vector2(0f, -10f), new Vector2(200f, 200f), new Color(0.01f, 0.16f, 0.2f, 1f));
@@ -1061,14 +1105,13 @@ namespace ArtemisRover.Editor
             ui.blipPrefab = blipImg;
 
             // --- Центральный блок: Авиагоризонт, скорость, миссия, бур ---
-            RectTransform center = MakePanel(rt, "CenterPanel", new Vector2(0f, 0f), new Vector2(540f, 340f), new Color(0.03f, 0.09f, 0.14f, 0.95f));
+            RectTransform center = MakePanel(rt, "CenterPanel", new Vector2(0f, 26f), new Vector2(540f, 340f), new Color(0.03f, 0.09f, 0.14f, 0.95f));
             ui.samplesText = MakeLabel(center, "Samples", "ОБРАЗЦЫ: 0 / 4", new Vector2(-135f, 140f), new Vector2(240f, 36f), 22, TextAnchor.MiddleLeft, Color.white);
             ui.timerText = MakeLabel(center, "Timer", "МИССИЯ: 10:00", new Vector2(135f, 140f), new Vector2(240f, 36f), 22, TextAnchor.MiddleRight, new Color(0.95f, 0.9f, 0.4f));
 
-            // Авиагоризонт
+            // Авиагоризонт (без RectMask2D — стабильно рисуется в обоих глазах OpenXR!)
             RectTransform horizonBox = MakePanel(center, "HorizonMask", new Vector2(-135f, 35f), new Vector2(210f, 130f), new Color(0.01f, 0.04f, 0.08f, 1f));
-            horizonBox.gameObject.AddComponent<RectMask2D>();
-            RectTransform horizonLine = MakePanel(horizonBox, "HorizonLine", Vector2.zero, new Vector2(240f, 4f), new Color(0.25f, 0.95f, 0.55f, 1f));
+            RectTransform horizonLine = MakePanel(horizonBox, "HorizonLine", Vector2.zero, new Vector2(165f, 4f), new Color(0.25f, 0.95f, 0.55f, 1f));
             MakePanel(horizonBox, "CenterCross", Vector2.zero, new Vector2(26f, 4f), new Color(1f, 0.65f, 0.1f, 1f));
             ui.horizonLine = horizonLine;
 
@@ -1101,7 +1144,7 @@ namespace ArtemisRover.Editor
             ui.drillFill = MakeBar(center, "DrillBar", new Vector2(0f, -132f), new Vector2(460f, 22f), new Color(0.15f, 0.95f, 0.85f));
 
             // --- Правый блок: Энергия, перегрев, телеметрия Futurift и bHaptics ---
-            RectTransform right = MakePanel(rt, "RightPanel", new Vector2(420f, 0f), new Vector2(260f, 340f), new Color(0.04f, 0.11f, 0.17f, 0.95f));
+            RectTransform right = MakePanel(rt, "RightPanel", new Vector2(420f, 26f), new Vector2(260f, 340f), new Color(0.04f, 0.11f, 0.17f, 0.95f));
             ui.batteryText = MakeLabel(right, "BatteryTxt", "ЗАРЯД: 100%", new Vector2(0f, 142f), new Vector2(230f, 30f), 19, TextAnchor.MiddleLeft, Color.white);
             ui.batteryFill = MakeBar(right, "BatteryBar", new Vector2(0f, 114f), new Vector2(230f, 20f), new Color(0.2f, 0.95f, 0.45f));
             ui.solarStateText = MakeLabel(right, "SolarTxt", "СОЛНЕЧНАЯ ЗАРЯДКА", new Vector2(0f, 84f), new Vector2(230f, 26f), 15, TextAnchor.MiddleLeft, new Color(1f, 0.85f, 0.35f));
@@ -1113,6 +1156,14 @@ namespace ArtemisRover.Editor
             RectTransform dbg = MakePanel(right, "DebugBox", new Vector2(0f, -72f), new Vector2(236f, 146f), new Color(0.01f, 0.04f, 0.07f, 0.95f));
             ui.debugTelemetryText = MakeLabel(dbg, "DebugFuturift", "FUTURIFT: ...", new Vector2(0f, 22f), new Vector2(220f, 82f), 16, TextAnchor.UpperLeft, new Color(0.6f, 0.95f, 0.7f));
             ui.debugHapticText = MakeLabel(dbg, "DebugHaptic", "bHaptics: ...", new Vector2(0f, -42f), new Vector2(220f, 40f), 16, TextAnchor.MiddleLeft, new Color(0.75f, 0.85f, 0.95f));
+
+            // --- Нижняя строка быстрых действий в кокпите (Пауза / На колёса / Начать заново) ---
+            Button btnCockpitPause = MakeButton(rt, "BtnCockpitPause", "ПАУЗА / МЕНЮ", new Vector2(-340f, -182f), new Vector2(280f, 44f), new Color(0.16f, 0.24f, 0.34f));
+            Button btnCockpitRecover = MakeButton(rt, "BtnCockpitRecover", "НА КОЛЁСА [U]", new Vector2(0f, -182f), new Vector2(280f, 44f), new Color(0.55f, 0.36f, 0.12f));
+            Button btnCockpitRestart = MakeButton(rt, "BtnCockpitRestart", "НАЧАТЬ ЗАНОВО", new Vector2(340f, -182f), new Vector2(280f, 44f), new Color(0.14f, 0.45f, 0.32f));
+            UnityEditor.Events.UnityEventTools.AddPersistentListener(btnCockpitPause.onClick, ui.OnClickPause);
+            UnityEditor.Events.UnityEventTools.AddPersistentListener(btnCockpitRecover.onClick, ui.OnClickRecover);
+            UnityEditor.Events.UnityEventTools.AddPersistentListener(btnCockpitRestart.onClick, ui.OnClickRestart);
 
             return ui;
         }
@@ -1177,13 +1228,14 @@ namespace ArtemisRover.Editor
 
         // ------------------------------------------------------------------ Построение World Space Меню
 
-        private static MenuUIController BuildMenuCanvas(Transform roverRoot, Camera cam, FuturiftMotionController motion)
+        private static MenuUIController BuildMenuCanvas(Transform roverRoot, Camera cam, FuturiftMotionController motion, RoverStatus status)
         {
             GameObject canvasGo = new GameObject("MenuCanvas");
             canvasGo.transform.SetParent(roverRoot, false);
-            canvasGo.transform.localPosition = new Vector3(0f, 2.38f, 1.38f);
+            // Внутри кокпита перед CockpitHUD (чётко виден в обоих глазах VR без перекрытия HUD)
+            canvasGo.transform.localPosition = new Vector3(0f, 2.26f, 0.62f);
             canvasGo.transform.localRotation = Quaternion.Euler(4f, 0f, 0f);
-            canvasGo.transform.localScale = Vector3.one * 0.0009f;
+            canvasGo.transform.localScale = Vector3.one * 0.00056f;
 
             Canvas c = canvasGo.AddComponent<Canvas>();
             c.renderMode = RenderMode.WorldSpace;
@@ -1194,55 +1246,80 @@ namespace ArtemisRover.Editor
 
             canvasGo.AddComponent<CanvasScaler>();
             canvasGo.AddComponent<TrackedDeviceGraphicRaycaster>(); // клики VR-лучом и мышью
+            canvasGo.AddComponent<DesktopGraphicRaycaster>();
 
-            Image bg = canvasGo.AddComponent<Image>();
+            // Отдельный дочерний корень содержимого — сам MenuCanvas всегда активен, чтобы MenuUIController получал события!
+            GameObject contentGo = new GameObject("MenuContentRoot", typeof(RectTransform), typeof(Image));
+            contentGo.transform.SetParent(rootRt, false);
+            RectTransform contentRt = contentGo.GetComponent<RectTransform>();
+            contentRt.anchorMin = Vector2.zero;
+            contentRt.anchorMax = Vector2.one;
+            contentRt.offsetMin = Vector2.zero;
+            contentRt.offsetMax = Vector2.zero;
+
+            Image bg = contentGo.GetComponent<Image>();
             bg.sprite = _whiteSprite;
             bg.color = new Color(0.03f, 0.07f, 0.12f, 0.94f);
 
             var menu = canvasGo.AddComponent<MenuUIController>();
             menu.motion = motion;
-            menu.canvasRoot = canvasGo;
+            menu.status = status;
+            menu.canvasRoot = contentGo;
+            menu.backdropImage = bg;
 
             // Заголовок
-            MakeLabel(rootRt, "Header", "ARTEMIS ROVER  •  ЛУННАЯ ЭКСПЕДИЦИЯ VR", new Vector2(0f, 362f), new Vector2(1180f, 56f), 32, TextAnchor.MiddleCenter, new Color(0.35f, 0.92f, 1f));
+            Text headerLbl = MakeLabel(contentRt, "Header", "ARTEMIS ROVER  •  ЛУННАЯ ЭКСПЕДИЦИЯ VR", new Vector2(0f, 362f), new Vector2(1180f, 56f), 32, TextAnchor.MiddleCenter, new Color(0.35f, 0.92f, 1f));
+            menu.headerObject = headerLbl.gameObject;
 
-            // ---- Левая часть: Панели состояний (MainMenu / Pause / Finished) ----
-            RectTransform mainP = MakePanel(rootRt, "MainMenuPanel", new Vector2(-280f, -20f), new Vector2(560f, 620f), new Color(0.05f, 0.11f, 0.18f, 0.92f));
+            // ---- Левая часть: Панели состояний (MainMenu / Pause / Cutscene / Finished) ----
+            RectTransform mainP = MakePanel(contentRt, "MainMenuPanel", new Vector2(-280f, -20f), new Vector2(560f, 620f), new Color(0.05f, 0.11f, 0.18f, 0.92f));
             MakeLabel(mainP, "Title", "ГЛАВНОЕ МЕНЮ", new Vector2(0f, 250f), new Vector2(500f, 50f), 30, TextAnchor.MiddleCenter, Color.white);
             MakeLabel(mainP, "Briefing",
                 "Соберите 4 лунных керна по радару и вернитесь\nк посадочному модулю до закрытия окна старта.\n\n" +
                 "• Правый / Левый триггер (W/S) — газ / тормоз\n" +
                 "• Левый стик (A/D) — поворот   • A (Shift) — буст\n" +
                 "• Рычаг / Панель / F / 1-4 — скорость R/N/D1/D2\n" +
-                "• X (E) — сонар   • B (Space) — бур   • Esc — пауза",
-                new Vector2(0f, 110f), new Vector2(510f, 210f), 19, TextAnchor.MiddleLeft, new Color(0.82f, 0.9f, 0.98f));
+                "• X (E) — сонар   • B (Space) — бур   • Esc — пауза\n" +
+                "• Backspace — рестарт   • U — поставить на колёса",
+                new Vector2(0f, 110f), new Vector2(510f, 220f), 18, TextAnchor.MiddleLeft, new Color(0.82f, 0.9f, 0.98f));
 
             Button btnStart = MakeButton(mainP, "BtnStart", "НАЧАТЬ ЭКСПЕДИЦИЮ", new Vector2(0f, -90f), new Vector2(440f, 76f), new Color(0.12f, 0.58f, 0.35f));
             Button btnQuitMain = MakeButton(mainP, "BtnQuit", "ВЫХОД", new Vector2(0f, -200f), new Vector2(440f, 64f), new Color(0.55f, 0.18f, 0.18f));
             menu.mainMenuPanel = mainP.gameObject;
 
             // Pause Panel
-            RectTransform pauseP = MakePanel(rootRt, "PauseMenuPanel", new Vector2(-280f, -20f), new Vector2(560f, 620f), new Color(0.05f, 0.11f, 0.18f, 0.92f));
+            RectTransform pauseP = MakePanel(contentRt, "PauseMenuPanel", new Vector2(-280f, -20f), new Vector2(560f, 620f), new Color(0.05f, 0.11f, 0.18f, 0.92f));
             MakeLabel(pauseP, "Title", "ПАУЗА (КАПСУЛА ПРИПАРКОВАНА)", new Vector2(0f, 230f), new Vector2(520f, 50f), 26, TextAnchor.MiddleCenter, new Color(1f, 0.85f, 0.35f));
             Button btnResume = MakeButton(pauseP, "BtnResume", "ПРОДОЛЖИТЬ", new Vector2(0f, 95f), new Vector2(440f, 72f), new Color(0.14f, 0.55f, 0.35f));
-            Button btnRestartP = MakeButton(pauseP, "BtnRestart", "ПОВТОРИТЬ СЕССИЮ", new Vector2(0f, -5f), new Vector2(440f, 68f), new Color(0.2f, 0.45f, 0.72f));
+            Button btnRestartP = MakeButton(pauseP, "BtnRestart", "НАЧАТЬ ЗАНОВО", new Vector2(0f, -5f), new Vector2(440f, 68f), new Color(0.2f, 0.45f, 0.72f));
             Button btnMenuP = MakeButton(pauseP, "BtnMainMenu", "В ГЛАВНОЕ МЕНЮ", new Vector2(0f, -105f), new Vector2(440f, 68f), new Color(0.35f, 0.38f, 0.45f));
             Button btnQuitP = MakeButton(pauseP, "BtnQuit", "ВЫХОД", new Vector2(0f, -205f), new Vector2(440f, 62f), new Color(0.55f, 0.18f, 0.18f));
             pauseP.gameObject.SetActive(false);
             menu.pauseMenuPanel = pauseP.gameObject;
 
+            // Cutscene Panel (прозрачная нижняя панель — лобовое стекло открыто, виден старт ракеты!)
+            RectTransform cutP = MakePanel(contentRt, "CutscenePanel", new Vector2(0f, -230f), new Vector2(1020f, 220f), new Color(0.02f, 0.06f, 0.12f, 0.92f));
+            RectTransform cutAccent = MakePanel(cutP, "CutsceneAccent", new Vector2(0f, 106f), new Vector2(1020f, 8f), new Color(0.2f, 0.95f, 0.72f, 1f));
+            menu.cutsceneAccentBar = cutAccent.GetComponent<Image>();
+            menu.cutsceneHeaderText = MakeLabel(cutP, "CutsceneHeader", "ЭВАКУАЦИЯ...", new Vector2(0f, 68f), new Vector2(960f, 42f), 28, TextAnchor.MiddleCenter, new Color(0.35f, 0.95f, 1f));
+            menu.cutsceneSubtitleText = MakeLabel(cutP, "CutsceneSubtitle", "Подготовка...", new Vector2(0f, -4f), new Vector2(960f, 92f), 22, TextAnchor.MiddleCenter, Color.white);
+            Button btnSkipCut = MakeButton(cutP, "BtnSkipCutscene", "ПРОПУСТИТЬ >>", new Vector2(390f, -76f), new Vector2(200f, 40f), new Color(0.18f, 0.28f, 0.40f));
+            cutP.gameObject.SetActive(false);
+            menu.cutscenePanel = cutP.gameObject;
+
             // Finished Panel
-            RectTransform finP = MakePanel(rootRt, "FinishedPanel", new Vector2(0f, -20f), new Vector2(780f, 580f), new Color(0.05f, 0.11f, 0.18f, 0.96f));
-            menu.finishedTitleText = MakeLabel(finP, "FinTitle", "МИССИЯ ВЫПОЛНЕНА", new Vector2(0f, 210f), new Vector2(720f, 60f), 38, TextAnchor.MiddleCenter, Color.green);
-            menu.finishedDetailsText = MakeLabel(finP, "FinDetails", "Детали...", new Vector2(0f, 95f), new Vector2(700f, 120f), 25, TextAnchor.MiddleCenter, Color.white);
-            menu.autoReturnText = MakeLabel(finP, "AutoReturn", "Автовозврат...", new Vector2(0f, 0f), new Vector2(700f, 40f), 20, TextAnchor.MiddleCenter, new Color(0.8f, 0.9f, 1f));
-            Button btnRetryF = MakeButton(finP, "BtnRetry", "ПОВТОРИТЬ СЕССИЮ", new Vector2(0f, -90f), new Vector2(460f, 70f), new Color(0.14f, 0.55f, 0.35f));
-            Button btnMenuF = MakeButton(finP, "BtnMenu", "В ГЛАВНОЕ МЕНЮ", new Vector2(0f, -185f), new Vector2(460f, 66f), new Color(0.22f, 0.44f, 0.7f));
+            RectTransform finP = MakePanel(contentRt, "FinishedPanel", new Vector2(0f, -20f), new Vector2(840f, 640f), new Color(0.05f, 0.11f, 0.18f, 0.96f));
+            menu.finishedTitleText = MakeLabel(finP, "FinTitle", "МИССИЯ ВЫПОЛНЕНА", new Vector2(0f, 245f), new Vector2(760f, 60f), 38, TextAnchor.MiddleCenter, Color.green);
+            menu.finishedDetailsText = MakeLabel(finP, "FinDetails", "Детали...", new Vector2(0f, 105f), new Vector2(760f, 175f), 23, TextAnchor.MiddleCenter, Color.white);
+            menu.autoReturnText = MakeLabel(finP, "AutoReturn", "Автовозврат...", new Vector2(0f, -10f), new Vector2(740f, 40f), 20, TextAnchor.MiddleCenter, new Color(0.8f, 0.9f, 1f));
+            Button btnRetryF = MakeButton(finP, "BtnRetry", "НАЧАТЬ ЗАНОВО", new Vector2(0f, -85f), new Vector2(480f, 68f), new Color(0.14f, 0.55f, 0.35f));
+            Button btnMenuF = MakeButton(finP, "BtnMenu", "В ГЛАВНОЕ МЕНЮ", new Vector2(0f, -170f), new Vector2(480f, 62f), new Color(0.22f, 0.44f, 0.7f));
+            Button btnQuitF = MakeButton(finP, "BtnQuitFin", "ВЫХОД", new Vector2(0f, -250f), new Vector2(480f, 58f), new Color(0.55f, 0.18f, 0.18f));
             finP.gameObject.SetActive(false);
             menu.finishedPanel = finP.gameObject;
 
             // ---- Правая часть: Настройки Futurift V2 + Слайдеры ----
-            RectTransform setP = MakePanel(rootRt, "SettingsPanel", new Vector2(300f, -20f), new Vector2(560f, 620f), new Color(0.05f, 0.11f, 0.18f, 0.92f));
+            RectTransform setP = MakePanel(contentRt, "SettingsPanel", new Vector2(300f, -20f), new Vector2(560f, 620f), new Color(0.05f, 0.11f, 0.18f, 0.92f));
             menu.settingsGroup = setP.gameObject;
             MakeLabel(setP, "SetTitle", "НАСТРОЙКИ FUTURIFT V2 И ОБОРУДОВАНИЯ", new Vector2(0f, 256f), new Vector2(520f, 44f), 22, TextAnchor.MiddleCenter, new Color(0.45f, 0.92f, 1f));
 
@@ -1268,8 +1345,10 @@ namespace ArtemisRover.Editor
             UnityEditor.Events.UnityEventTools.AddPersistentListener(btnRestartP.onClick, menu.OnClickRestart);
             UnityEditor.Events.UnityEventTools.AddPersistentListener(btnMenuP.onClick, menu.OnClickMainMenu);
             UnityEditor.Events.UnityEventTools.AddPersistentListener(btnQuitP.onClick, menu.OnClickQuit);
+            UnityEditor.Events.UnityEventTools.AddPersistentListener(btnSkipCut.onClick, menu.OnClickSkipCutscene);
             UnityEditor.Events.UnityEventTools.AddPersistentListener(btnRetryF.onClick, menu.OnClickRestart);
             UnityEditor.Events.UnityEventTools.AddPersistentListener(btnMenuF.onClick, menu.OnClickMainMenu);
+            UnityEditor.Events.UnityEventTools.AddPersistentListener(btnQuitF.onClick, menu.OnClickQuit);
             UnityEditor.Events.UnityEventTools.AddPersistentListener(btnApplyIp.onClick, menu.OnClickApplyFuturift);
             UnityEditor.Events.UnityEventTools.AddPersistentListener(btnTestCap.onClick, menu.OnClickTestCapsule);
 

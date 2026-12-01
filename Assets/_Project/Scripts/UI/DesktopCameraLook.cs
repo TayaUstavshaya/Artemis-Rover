@@ -13,7 +13,7 @@ namespace ArtemisRover
     public class DesktopCameraLook : MonoBehaviour
     {
         public float sensitivity = 0.18f;
-        public float desktopEyeHeight = 0.12f;
+        public float desktopEyeHeight = 0f;
 
         private float _yaw;
         private float _pitch;
@@ -83,6 +83,14 @@ namespace ArtemisRover
                 _pitch = Mathf.Clamp(_pitch - delta.y * sensitivity, -45f, 45f);
                 transform.localRotation = Quaternion.Euler(_pitch, _yaw, 0f);
             }
+        }
+
+        public void ResetView()
+        {
+            _yaw = 0f;
+            _pitch = 0f;
+            if (!HasXrTracking)
+                transform.localRotation = Quaternion.identity;
         }
 
         private void SyncTrackingMode(bool vrActive)

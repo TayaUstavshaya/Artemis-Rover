@@ -226,7 +226,7 @@ namespace ArtemisRover
         private void HandleSessionState(SessionState state)
         {
             _sessionState = state;
-            if (state == SessionState.MainMenu || state == SessionState.SessionFinished)
+            if (state == SessionState.MainMenu || state == SessionState.EndingCutscene || state == SessionState.SessionFinished)
                 StopAll();
         }
 

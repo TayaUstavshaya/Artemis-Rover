@@ -1,3 +1,4 @@
+using System;
 using System.Collections;
 using System.Collections.Generic;
 using Unity.XR.CoreUtils;
@@ -7,7 +8,7 @@ namespace ArtemisRover
 {
     /// <summary>
     /// Управляет жизненным циклом экспедиции:
-    /// MainMenu -&gt; Playing -&gt; Extraction -&gt; SessionFinished -&gt; автовозврат в MainMenu без перезапуска .exe.
+    /// MainMenu -&gt; Playing -&gt; Extraction -&gt; EndingCutscene -&gt; SessionFinished -&gt; автовозврат в MainMenu без перезапуска .exe.
     /// </summary>
     public class ExpeditionSessionManager : MonoBehaviour
     {
@@ -43,9 +44,15 @@ namespace ArtemisRover
         public bool Victory { get; private set; }
         public string EndReason { get; private set; } = string.Empty;
 
+        public string CutsceneHeader { get; private set; } = string.Empty;
+        public string CutsceneSubtitle { get; private set; } = string.Empty;
+        public bool CutsceneIsVictory { get; private set; }
+        public event Action OnCutsceneTextChanged;
+
         private readonly List<CoreSampleAnomaly> _collectedList = new List<CoreSampleAnomaly>(8);
         private Vector3 _initialSpawnPos;
         private Quaternion _initialSpawnRot;
+        private Coroutine _cutsceneCoroutine;
 
         private void Awake()
         {
@@ -75,6 +82,8 @@ namespace ArtemisRover
                 input.OnPausePressed += TogglePause;
                 if (motion != null) input.OnCalibrationPressed += motion.RunCalibrationTest;
                 input.OnRecenterPressed += RecenterVROrigin;
+                input.OnRestartPressed += RestartSession;
+                input.OnRecoverPressed += HandleRecoverPressed;
             }
         }
 
@@ -85,8 +94,16 @@ namespace ArtemisRover
                 input.OnPausePressed -= TogglePause;
                 if (motion != null) input.OnCalibrationPressed -= motion.RunCalibrationTest;
                 input.OnRecenterPressed -= RecenterVROrigin;
+                input.OnRestartPressed -= RestartSession;
+                input.OnRecoverPressed -= HandleRecoverPressed;
             }
             Time.timeScale = 1f;
+        }
+
+        private void HandleRecoverPressed()
+        {
+            if (!IsPaused && (State == SessionState.Playing || State == SessionState.Extraction) && rover != null)
+                rover.RecoverUpright();
         }
 
         private void Start()
@@ -97,18 +114,50 @@ namespace ArtemisRover
 
         private IEnumerator AutoRecenterOnStart()
         {
+            float waitXr = 0f;
+            while (!DesktopCameraLook.HasXrTracking && waitXr < 3.0f)
+            {
+                waitXr += Time.unscaledDeltaTime;
+                yield return null;
+            }
+            if (!DesktopCameraLook.HasXrTracking) yield break;
+
             float elapsed = 0f;
             while (elapsed < 0.25f)
             {
                 elapsed += Time.unscaledDeltaTime;
                 yield return null;
             }
-            if (DesktopCameraLook.HasXrTracking)
+            RecenterVROrigin();
+
+            elapsed = 0f;
+            while (elapsed < 0.75f)
+            {
+                elapsed += Time.unscaledDeltaTime;
+                yield return null;
+            }
+            if (State == SessionState.MainMenu)
                 RecenterVROrigin();
         }
 
         private void Update()
         {
+#if UNITY_EDITOR
+            var kb = UnityEngine.InputSystem.Keyboard.current;
+            if (kb != null && (State == SessionState.Playing || State == SessionState.Extraction))
+            {
+                if (kb.f9Key.wasPressedThisFrame)
+                {
+                    FinishSession(true, "Тест победы из Unity Editor!");
+                    return;
+                }
+                if (kb.f10Key.wasPressedThisFrame)
+                {
+                    FinishSession(false, "Время экспедиции истекло");
+                    return;
+                }
+            }
+#endif
             if (IsPaused) return;
             float dt = Time.deltaTime;
 
@@ -144,6 +193,7 @@ namespace ArtemisRover
 
         public void StartExpedition()
         {
+            StopCutsceneIfRunning();
             ResetWorld();
             SetPaused(false);
             State = SessionState.Playing;
@@ -166,9 +216,12 @@ namespace ArtemisRover
 
         public void ReturnToMainMenu()
         {
+            StopCutsceneIfRunning();
             SetPaused(false);
             ResetWorld();
             EnterMainMenu();
+            if (DesktopCameraLook.HasXrTracking)
+                RecenterVROrigin();
         }
 
         private void EnterMainMenu()
@@ -232,14 +285,104 @@ namespace ArtemisRover
 
         private void FinishSession(bool victory, string reason)
         {
-            State = SessionState.SessionFinished;
+            StopCutsceneIfRunning();
             Victory = victory;
             EndReason = reason;
-            AutoReturnRemaining = config != null ? config.autoReturnSeconds : 25f;
+            CutsceneIsVictory = victory;
+            State = SessionState.EndingCutscene;
             SetPaused(false);
             ApplyGameplayActive(false);
-            if (landingPad != null) landingPad.SetExtractionActive(false);
-            RoverEvents.RaiseSessionStateChanged(State);
+
+            bool missedLaunchWindow = !victory && reason.Contains("Окно");
+            RoverEvents.RaiseSessionStateChanged(SessionState.EndingCutscene);
+            _cutsceneCoroutine = StartCoroutine(EndingCutsceneRoutine(victory, missedLaunchWindow));
+        }
+
+        private IEnumerator EndingCutsceneRoutine(bool victory, bool missedLaunchWindow)
+        {
+            if (victory)
+            {
+                SetCutsceneText(
+                    "ЭВАКУАЦИЯ ПОДТВЕРЖДЕНА  •  ЦУП «АРТЕМИДА»",
+                    "Контейнер с лунными кернами (4/4) принят посадочным модулем.\nЗапуск двигателей подъёмной ступени...");
+                haptics?.Trigger(HapticEvent.SonarWave, 0.7f);
+
+                yield return WaitUnscaled(2.0f);
+
+                landingPad?.StartLaunchSequence(true);
+                RoverEvents.RaiseGeyserEruption(0.45f);
+                haptics?.Trigger(HapticEvent.BoosterThrust, 0.9f);
+                SetCutsceneText(
+                    "СТАРТ ПОДЪЁМНОЙ СТУПЕНИ!",
+                    "Образцы лунного льда и реголита выведены на орбиту.\nТелеметрия экспедиции передана на Землю!");
+
+                yield return WaitUnscaled(1.2f);
+                haptics?.Trigger(HapticEvent.BoosterThrust, 0.65f);
+
+                yield return WaitUnscaled(2.8f);
+            }
+            else
+            {
+                if (missedLaunchWindow)
+                {
+                    landingPad?.StartLaunchSequence(false);
+                    SetCutsceneText(
+                        "ОКНО СТАРТА ЗАКРЫТО",
+                        "Подъёмная ступень ушла на орбиту без контейнера с образцами.\nЭкспедиция прервана — требуется повторный заезд.");
+                }
+                else
+                {
+                    SetCutsceneText(
+                        "ВРЕМЯ ЭКСПЕДИЦИИ ИСТЕКЛО",
+                        "Орбитальное окно связи закрылось.\nРовер переведён в аварийный режим парковки.");
+                }
+                haptics?.Trigger(HapticEvent.CriticalAlertPulse, 0.95f);
+
+                yield return WaitUnscaled(4.2f);
+            }
+
+            EnterSessionFinished();
+        }
+
+        private IEnumerator WaitUnscaled(float seconds)
+        {
+            float elapsed = 0f;
+            while (elapsed < seconds)
+            {
+                elapsed += Time.unscaledDeltaTime;
+                yield return null;
+            }
+        }
+
+        private void SetCutsceneText(string header, string subtitle)
+        {
+            CutsceneHeader = header;
+            CutsceneSubtitle = subtitle;
+            OnCutsceneTextChanged?.Invoke();
+        }
+
+        public void SkipEndingCutscene()
+        {
+            if (State != SessionState.EndingCutscene) return;
+            StopCutsceneIfRunning();
+            EnterSessionFinished();
+        }
+
+        private void EnterSessionFinished()
+        {
+            _cutsceneCoroutine = null;
+            State = SessionState.SessionFinished;
+            AutoReturnRemaining = config != null ? config.autoReturnSeconds : 25f;
+            RoverEvents.RaiseSessionStateChanged(SessionState.SessionFinished);
+        }
+
+        private void StopCutsceneIfRunning()
+        {
+            if (_cutsceneCoroutine != null)
+            {
+                StopCoroutine(_cutsceneCoroutine);
+                _cutsceneCoroutine = null;
+            }
         }
 
         private void ApplyGameplayActive(bool active)
@@ -253,6 +396,7 @@ namespace ArtemisRover
 
         private void ResetWorld()
         {
+            StopCutsceneIfRunning();
             _collectedList.Clear();
             SamplesCollected = 0;
 
@@ -267,7 +411,7 @@ namespace ArtemisRover
             if (status != null) status.ResetStatus();
             if (tools != null) tools.ResetTools();
             if (storm != null) storm.ResetStorms();
-            if (landingPad != null) landingPad.SetExtractionActive(false);
+            if (landingPad != null) landingPad.ResetPad();
 
             if (samples != null)
             {
@@ -292,11 +436,18 @@ namespace ArtemisRover
             xrOrigin.position = seatAnchor.position;
             xrOrigin.rotation = seatAnchor.rotation;
 
+            if (!DesktopCameraLook.HasXrTracking)
+            {
+                DesktopCameraLook look = xrOrigin.GetComponentInChildren<DesktopCameraLook>(true);
+                if (look != null) look.ResetView();
+                return;
+            }
+
             XROrigin origin = xrOrigin.GetComponent<XROrigin>();
             if (origin != null && origin.Camera != null)
             {
                 origin.MatchOriginUpCameraForward(seatAnchor.up, seatAnchor.forward);
-                Vector3 targetEye = seatAnchor.TransformPoint(new Vector3(0f, 1.0f, 0f));
+                Vector3 targetEye = seatAnchor.TransformPoint(new Vector3(0f, 0.94f, -0.02f));
                 origin.MoveCameraToWorldLocation(targetEye);
             }
         }

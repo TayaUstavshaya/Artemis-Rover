@@ -26,9 +26,12 @@ namespace ArtemisRover
         public event Action OnShiftUpPressed;
         public event Action OnShiftDownPressed;
         public event Action<DriveGear> OnSelectGearPressed;
+        public event Action OnRestartPressed;
+        public event Action OnRecoverPressed;
 
         private InputAction _throttle, _brake, _steer, _boost, _scan, _drill, _pause, _calibrate, _recenter;
         private InputAction _toggleDrive, _shiftUp, _shiftDown, _gearR, _gearN, _gearD1, _gearD2;
+        private InputAction _restart, _recover;
 
         private void Awake()
         {
@@ -101,6 +104,13 @@ namespace ArtemisRover
             _gearD2 = new InputAction("GearD2", InputActionType.Button);
             _gearD2.AddBinding("<Keyboard>/4");
 
+            _restart = new InputAction("Restart", InputActionType.Button);
+            _restart.AddBinding("<Keyboard>/backspace");
+            _restart.AddBinding("<Keyboard>/f5");
+
+            _recover = new InputAction("Recover", InputActionType.Button);
+            _recover.AddBinding("<Keyboard>/u");
+
             _scan.performed += OnScanPerformed;
             _pause.performed += OnPausePerformed;
             _calibrate.performed += OnCalibratePerformed;
@@ -112,6 +122,8 @@ namespace ArtemisRover
             _gearN.performed += OnGearNPerformed;
             _gearD1.performed += OnGearD1Performed;
             _gearD2.performed += OnGearD2Performed;
+            _restart.performed += OnRestartPerformed;
+            _recover.performed += OnRecoverPerformed;
         }
 
         private void OnEnable()
@@ -120,6 +132,7 @@ namespace ArtemisRover
             _scan.Enable(); _drill.Enable(); _pause.Enable(); _calibrate.Enable(); _recenter.Enable();
             _toggleDrive.Enable(); _shiftUp.Enable(); _shiftDown.Enable();
             _gearR.Enable(); _gearN.Enable(); _gearD1.Enable(); _gearD2.Enable();
+            _restart.Enable(); _recover.Enable();
         }
 
         private void OnDisable()
@@ -128,6 +141,7 @@ namespace ArtemisRover
             _scan.Disable(); _drill.Disable(); _pause.Disable(); _calibrate.Disable(); _recenter.Disable();
             _toggleDrive.Disable(); _shiftUp.Disable(); _shiftDown.Disable();
             _gearR.Disable(); _gearN.Disable(); _gearD1.Disable(); _gearD2.Disable();
+            _restart.Disable(); _recover.Disable();
         }
 
         private void OnDestroy()
@@ -143,11 +157,14 @@ namespace ArtemisRover
             _gearN.performed -= OnGearNPerformed;
             _gearD1.performed -= OnGearD1Performed;
             _gearD2.performed -= OnGearD2Performed;
+            _restart.performed -= OnRestartPerformed;
+            _recover.performed -= OnRecoverPerformed;
 
             _throttle.Dispose(); _brake.Dispose(); _steer.Dispose(); _boost.Dispose();
             _scan.Dispose(); _drill.Dispose(); _pause.Dispose(); _calibrate.Dispose(); _recenter.Dispose();
             _toggleDrive.Dispose(); _shiftUp.Dispose(); _shiftDown.Dispose();
             _gearR.Dispose(); _gearN.Dispose(); _gearD1.Dispose(); _gearD2.Dispose();
+            _restart.Dispose(); _recover.Dispose();
         }
 
         private void Update()
@@ -177,5 +194,7 @@ namespace ArtemisRover
         private void OnGearNPerformed(InputAction.CallbackContext _) { OnSelectGearPressed?.Invoke(DriveGear.Neutral); }
         private void OnGearD1Performed(InputAction.CallbackContext _) { OnSelectGearPressed?.Invoke(DriveGear.DriveLow); }
         private void OnGearD2Performed(InputAction.CallbackContext _) { OnSelectGearPressed?.Invoke(DriveGear.DriveHigh); }
+        private void OnRestartPerformed(InputAction.CallbackContext _) { OnRestartPressed?.Invoke(); }
+        private void OnRecoverPerformed(InputAction.CallbackContext _) { OnRecoverPressed?.Invoke(); }
     }
 }

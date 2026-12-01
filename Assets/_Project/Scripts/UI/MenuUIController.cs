@@ -1,11 +1,14 @@
 using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.InputSystem;
 using UnityEngine.UI;
+using UnityEngine.XR.Interaction.Toolkit.UI;
 
 namespace ArtemisRover
 {
     /// <summary>
     /// Пространственное меню (World Space Canvas + TrackedDeviceGraphicRaycaster):
-    /// Главное меню, Пауза, Итоги сессии и Настройки Futurift V2 (IP/Port/Тест прямо в билде).
+    /// Главное меню, Пауза, Финальная катсцена, Итоги сессии и Настройки Futurift V2 (IP/Port/Тест прямо в билде).
     /// </summary>
     public class MenuUIController : MonoBehaviour
     {
@@ -13,13 +16,22 @@ namespace ArtemisRover
         public ExpeditionSessionManager session;
         public FuturiftMotionController motion;
         public LunarHapticManager haptics;
+        public RoverStatus status;
 
         [Header("Панели")]
         public GameObject canvasRoot;
+        public GameObject headerObject;
+        public Image backdropImage;
         public GameObject mainMenuPanel;
         public GameObject pauseMenuPanel;
+        public GameObject cutscenePanel;
         public GameObject finishedPanel;
         public GameObject settingsGroup;
+
+        [Header("Катсцена")]
+        public Text cutsceneHeaderText;
+        public Text cutsceneSubtitleText;
+        public Image cutsceneAccentBar;
 
         [Header("Тексты итогов")]
         public Text finishedTitleText;
@@ -35,28 +47,58 @@ namespace ArtemisRover
         public Slider motionSlider;
 
         private float _statusTimer;
+        private Canvas _fallbackCanvas;
+        private TrackedDeviceGraphicRaycaster _fallbackRaycaster;
+        private DesktopGraphicRaycaster _desktopRaycaster;
 
-        private void OnEnable()
+        private void Awake()
         {
+            _fallbackCanvas = GetComponent<Canvas>();
+            _fallbackRaycaster = GetComponent<TrackedDeviceGraphicRaycaster>();
+            _desktopRaycaster = GetComponent<DesktopGraphicRaycaster>();
+            if (_desktopRaycaster == null) _desktopRaycaster = gameObject.AddComponent<DesktopGraphicRaycaster>();
             RoverEvents.OnSessionStateChanged += HandleSessionState;
             RoverEvents.OnPauseChanged += HandlePause;
         }
 
-        private void OnDisable()
+        private void Start()
+        {
+            if (session != null)
+                session.OnCutsceneTextChanged += RefreshCutsceneText;
+            SyncControlsFromSettings();
+            RefreshVisibility();
+        }
+
+        private void OnDestroy()
         {
             RoverEvents.OnSessionStateChanged -= HandleSessionState;
             RoverEvents.OnPauseChanged -= HandlePause;
-        }
-
-        private void Start()
-        {
-            SyncControlsFromSettings();
-            RefreshVisibility();
+            if (session != null)
+                session.OnCutsceneTextChanged -= RefreshCutsceneText;
         }
 
         private void Update()
         {
             if (canvasRoot != null && !canvasRoot.activeInHierarchy) return;
+            if (canvasRoot == gameObject && _fallbackCanvas != null && !_fallbackCanvas.enabled) return;
+
+            if (Keyboard.current != null && session != null)
+            {
+                if (session.State == SessionState.MainMenu &&
+                    (Keyboard.current.enterKey.wasPressedThisFrame || Keyboard.current.numpadEnterKey.wasPressedThisFrame))
+                {
+                    if (EventSystem.current == null || EventSystem.current.currentSelectedGameObject == null ||
+                        EventSystem.current.currentSelectedGameObject.GetComponent<InputField>() == null)
+                    {
+                        OnClickStart();
+                    }
+                }
+                else if (session.State == SessionState.EndingCutscene &&
+                    (Keyboard.current.enterKey.wasPressedThisFrame || Keyboard.current.numpadEnterKey.wasPressedThisFrame || Keyboard.current.spaceKey.wasPressedThisFrame))
+                {
+                    OnClickSkipCutscene();
+                }
+            }
 
             _statusTimer -= Time.unscaledDeltaTime;
             if (_statusTimer <= 0f)
@@ -98,14 +140,31 @@ namespace ArtemisRover
 
             bool showMain = st == SessionState.MainMenu;
             bool showPause = paused && (st == SessionState.Playing || st == SessionState.Extraction);
+            bool showCutscene = st == SessionState.EndingCutscene;
             bool showFinish = st == SessionState.SessionFinished;
-            bool showAny = showMain || showPause || showFinish;
+            bool showAny = showMain || showPause || showCutscene || showFinish;
 
-            if (canvasRoot != null) canvasRoot.SetActive(showAny);
+            if (canvasRoot != null && canvasRoot != gameObject)
+            {
+                canvasRoot.SetActive(showAny);
+            }
+            else
+            {
+                if (_fallbackCanvas != null) _fallbackCanvas.enabled = showAny;
+                if (_fallbackRaycaster != null) _fallbackRaycaster.enabled = showAny;
+                if (_desktopRaycaster != null) _desktopRaycaster.enabled = showAny;
+            }
+
+            if (backdropImage != null) backdropImage.enabled = showMain || showPause || showFinish;
+            if (headerObject != null) headerObject.SetActive(!showCutscene);
             if (mainMenuPanel != null) mainMenuPanel.SetActive(showMain);
             if (pauseMenuPanel != null) pauseMenuPanel.SetActive(showPause);
+            if (cutscenePanel != null) cutscenePanel.SetActive(showCutscene);
             if (finishedPanel != null) finishedPanel.SetActive(showFinish);
             if (settingsGroup != null) settingsGroup.SetActive(showMain || showPause);
+
+            if (showCutscene)
+                RefreshCutsceneText();
 
             if (showFinish)
             {
@@ -117,10 +176,29 @@ namespace ArtemisRover
                 if (finishedDetailsText != null)
                 {
                     int sec = Mathf.RoundToInt(session.ElapsedMissionTime);
+                    int bat = status != null ? Mathf.RoundToInt(status.Battery01 * 100f) : 100;
+                    string epilogue = session.Victory
+                        ? "Экспедиция «Артемида» успешно завершена! Подъёмная ступень доставила образцы лунного льда на орбиту."
+                        : $"{session.EndReason}. Данные телеметрии сохранены — повторите заезд для завершения миссии.";
                     finishedDetailsText.text =
-                        $"{session.EndReason}\n" +
-                        $"Собрано образцов: {session.SamplesCollected} / {session.TotalSamples}   •   Время: {sec / 60:00}:{sec % 60:00}";
+                        $"{epilogue}\n\n" +
+                        $"Собрано кернов: {session.SamplesCollected} / {session.TotalSamples}   •   Время: {sec / 60:00}:{sec % 60:00}   •   Заряд: {bat}%";
                 }
+            }
+        }
+
+        private void RefreshCutsceneText()
+        {
+            if (session == null) return;
+            if (cutsceneHeaderText != null)
+                cutsceneHeaderText.text = session.CutsceneHeader;
+            if (cutsceneSubtitleText != null)
+                cutsceneSubtitleText.text = session.CutsceneSubtitle;
+            if (cutsceneAccentBar != null)
+            {
+                cutsceneAccentBar.color = session.CutsceneIsVictory
+                    ? new Color(0.2f, 0.95f, 0.72f, 1f)
+                    : new Color(1f, 0.4f, 0.2f, 1f);
             }
         }
 
@@ -148,6 +226,12 @@ namespace ArtemisRover
         {
             RoverEvents.RaiseUiClick();
             session?.ReturnToMainMenu();
+        }
+
+        public void OnClickSkipCutscene()
+        {
+            RoverEvents.RaiseUiClick();
+            session?.SkipEndingCutscene();
         }
 
         public void OnClickQuit()

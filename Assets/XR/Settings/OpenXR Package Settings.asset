@@ -345,7 +345,7 @@ MonoBehaviour:
   - {fileID: 0}
   - {fileID: 0}
   customLoaderName: 
-  m_renderMode: 1
+  m_renderMode: 0
   m_latencyOptimization: 0
   m_autoColorSubmissionMode: 1
   m_colorSubmissionModes:

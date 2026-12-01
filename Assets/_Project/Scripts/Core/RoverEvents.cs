@@ -3,7 +3,7 @@ using UnityEngine;
 
 namespace ArtemisRover
 {
-    public enum SessionState { MainMenu, Playing, Extraction, SessionFinished }
+    public enum SessionState { MainMenu, Playing, Extraction, EndingCutscene, SessionFinished }
 
     public enum DriveGear { Reverse = 0, Neutral = 1, DriveLow = 2, DriveHigh = 3 }
 

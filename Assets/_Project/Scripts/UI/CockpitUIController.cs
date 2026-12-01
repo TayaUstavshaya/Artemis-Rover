@@ -72,6 +72,7 @@ namespace ArtemisRover
         private void Awake()
         {
             if (blipPrefab != null) blipPrefab.gameObject.SetActive(false);
+            if (GetComponent<DesktopGraphicRaycaster>() == null) gameObject.AddComponent<DesktopGraphicRaycaster>();
         }
 
         private void OnEnable()
@@ -102,6 +103,14 @@ namespace ArtemisRover
         public void OnClickGearN() { SelectGearFromUi(DriveGear.Neutral); }
         public void OnClickGearD1() { SelectGearFromUi(DriveGear.DriveLow); }
         public void OnClickGearD2() { SelectGearFromUi(DriveGear.DriveHigh); }
+
+        public void OnClickPause() { RoverEvents.RaiseUiClick(); session?.TogglePause(); }
+        public void OnClickRestart() { RoverEvents.RaiseUiClick(); session?.RestartSession(); }
+        public void OnClickRecover()
+        {
+            RoverEvents.RaiseUiClick();
+            if (rover != null && rover.ControlEnabled) rover.RecoverUpright();
+        }
 
         private void SelectGearFromUi(DriveGear gear)
         {
@@ -162,8 +171,8 @@ namespace ArtemisRover
                 TelemetryFrame f = rover.Current;
                 if (horizonLine != null)
                 {
-                    horizonLine.localRotation = Quaternion.Euler(0f, 0f, -f.Roll);
-                    horizonLine.anchoredPosition = new Vector2(0f, Mathf.Clamp(-f.Pitch * 1.3f, -28f, 28f));
+                    horizonLine.localRotation = Quaternion.Euler(0f, 0f, Mathf.Clamp(-f.Roll, -24f, 24f));
+                    horizonLine.anchoredPosition = new Vector2(0f, Mathf.Clamp(-f.Pitch * 1.1f, -24f, 24f));
                 }
                 if (boostBadge != null) boostBadge.SetActive(rover.BoostActive);
             }
