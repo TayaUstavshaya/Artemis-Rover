@@ -1,0 +1,56 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 2b3b9d9689fae93418e33472f9eccaa7, type: 3}
+  m_Name: BhapticsSettings
+  m_EditorClassIdentifier: Bhaptics.SDK2::Bhaptics.SDK2.BhapticsSettings
+  appName: Artemis Rover
+  appId: 6b0d9447815ffb270dca2f3e
+  apiKey: mjPZxAcHN1vMdjz15sEk
+  lastDeployVersion: 1
+  eventData:
+  - durationMillis: 0
+    key: engine_pulse
+    description: 
+    isAudio: 0
+    updateTime: 1796053597731
+    positions: []
+  - durationMillis: 0
+    key: booster_thrust
+    description: 
+    isAudio: 0
+    updateTime: 1796053609918
+    positions: []
+  - durationMillis: 0
+    key: suspension_bump
+    description: 
+    isAudio: 0
+    updateTime: 1796053623790
+    positions: []
+  - durationMillis: 0
+    key: laser_drill
+    description: 
+    isAudio: 0
+    updateTime: 1796053641408
+    positions: []
+  - durationMillis: 0
+    key: sonar_wave
+    description: 
+    isAudio: 0
+    updateTime: 1796053653411
+    positions: []
+  - durationMillis: 0
+    key: geyser_eruption
+    description: 
+    isAudio: 0
+    updateTime: 1796053664123
+    positions: []
+  defaultDeploy: '{"status":true,"message":{"id":"6b0d9acf815ffb270dca3c26","createTime":1796053711156,"name":"Artemis Rover","creator":"UxPbq14e07UBX6nfiMnKf0ee0fN2","workspaceId":"6b0d9447815ffb270dca2f3e","version":1,"disableValidation":false,"hapticMappings":[{"id":"6b0d9acf815ffb270dca3c20","enable":true,"intensity":100,"key":"engine_pulse","category":"Default","description":"","updateTime":1796053597731,"tactFilePatterns":[],"audioFilePatterns":[],"eventTime":0,"actualPositions":[]},{"id":"6b0d9acf815ffb270dca3c21","enable":true,"intensity":100,"key":"booster_thrust","category":"Default","description":"","updateTime":1796053609918,"tactFilePatterns":[],"audioFilePatterns":[],"eventTime":0,"actualPositions":[]},{"id":"6b0d9acf815ffb270dca3c22","enable":true,"intensity":100,"key":"suspension_bump","category":"Default","description":"","updateTime":1796053623790,"tactFilePatterns":[],"audioFilePatterns":[],"eventTime":0,"actualPositions":[]},{"id":"6b0d9acf815ffb270dca3c23","enable":true,"intensity":100,"key":"laser_drill","category":"Default","description":"","updateTime":1796053641408,"tactFilePatterns":[],"audioFilePatterns":[],"eventTime":0,"actualPositions":[]},{"id":"6b0d9acf815ffb270dca3c24","enable":true,"intensity":100,"key":"sonar_wave","category":"Default","description":"","updateTime":1796053653411,"tactFilePatterns":[],"audioFilePatterns":[],"eventTime":0,"actualPositions":[]},{"id":"6b0d9acf815ffb270dca3c25","enable":true,"intensity":100,"key":"geyser_eruption","category":"Default","description":"","updateTime":1796053664123,"tactFilePatterns":[],"audioFilePatterns":[],"eventTime":0,"actualPositions":[]}],"categoryOptions":["Default"],"description":""},"errorMessage":null,"timestamp":1796054367051,"code":200}'
