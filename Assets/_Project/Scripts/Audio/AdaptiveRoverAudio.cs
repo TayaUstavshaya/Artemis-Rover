@@ -11,8 +11,7 @@ namespace ArtemisRover
     {
         [Header("Ссылки")]
         public RoverController rover;
-        public RoverStatus status;
-        public RoverTools tools;
+        public RoverSystems systems;
 
         private AudioSource _motorSource;
         private AudioSource _boosterSource;
@@ -153,14 +152,14 @@ namespace ArtemisRover
             }
 
             // Плазменный бур
-            float drillTarget = (playing && tools != null && tools.DrillActive) ? 0.32f * vol : 0f;
+            float drillTarget = (playing && systems != null && systems.DrillActive) ? 0.32f * vol : 0f;
             _drillSource.volume = _drillSource.volume.Damp(drillTarget, 10f, dt);
 
             // Адаптивный саундтрек: спокойный эмбиент <-> напряжённая тема
             bool danger = _state == SessionState.Extraction
                           || _inMeteorZone
                           || _inStorm
-                          || (status != null && status.CurrentAlert != AlertType.None);
+                          || (systems != null && systems.CurrentAlert != AlertType.None);
             _tensionMix = _tensionMix.Damp(danger && playing ? 1f : 0f, 1.2f, dt);
 
             float musicGain = (_paused ? 0.12f : 0.28f) * vol;

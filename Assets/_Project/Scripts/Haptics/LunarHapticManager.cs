@@ -105,7 +105,25 @@ namespace ArtemisRover
         {
             try
             {
-                IsAvailable = BhapticsSDK2.IsInitialized && BhapticsLibrary.IsBhapticsAvailable(false);
+                BhapticsSettings settings = BhapticsSettings.Instance;
+                if (settings != null && !string.IsNullOrEmpty(settings.AppId))
+                    BhapticsLibrary.Initialize(settings.AppId, settings.ApiKey, settings.DefaultDeploy, false);
+
+                bool available = BhapticsLibrary.IsBhapticsAvailableForce(false);
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
+                if (available)
+                {
+                    bool running = bhaptics_library.isPlayerRunning();
+                    bool connected = bhaptics_library.wsIsConnected();
+                    if (running && !connected && settings != null && !string.IsNullOrEmpty(settings.AppId))
+                    {
+                        bhaptics_library.registryAndInit(settings.ApiKey, settings.AppId, settings.DefaultDeploy);
+                        connected = bhaptics_library.wsIsConnected();
+                    }
+                    available = connected || running;
+                }
+#endif
+                IsAvailable = available;
             }
             catch
             {

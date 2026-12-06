@@ -24,4 +24,4 @@ MonoBehaviour:
   warningTime: 2.2
   eruptionDuration: 2.5
   launchImpulse: 2400
-  zoneRadius: 52
+  zoneRadius: 38

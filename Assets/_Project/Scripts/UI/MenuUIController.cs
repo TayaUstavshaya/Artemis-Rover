@@ -16,7 +16,7 @@ namespace ArtemisRover
         public ExpeditionSessionManager session;
         public FuturiftMotionController motion;
         public LunarHapticManager haptics;
-        public RoverStatus status;
+        public RoverSystems systems;
 
         [Header("Панели")]
         public GameObject canvasRoot;
@@ -176,13 +176,14 @@ namespace ArtemisRover
                 if (finishedDetailsText != null)
                 {
                     int sec = Mathf.RoundToInt(session.ElapsedMissionTime);
-                    int bat = status != null ? Mathf.RoundToInt(status.Battery01 * 100f) : 100;
+                    int bat = systems != null ? Mathf.RoundToInt(systems.Battery01 * 100f) : 100;
+                    int hp = systems != null ? Mathf.RoundToInt(systems.Health01 * 100f) : 100;
                     string epilogue = session.Victory
                         ? "Экспедиция «Артемида» успешно завершена! Подъёмная ступень доставила образцы лунного льда на орбиту."
                         : $"{session.EndReason}. Данные телеметрии сохранены — повторите заезд для завершения миссии.";
                     finishedDetailsText.text =
                         $"{epilogue}\n\n" +
-                        $"Собрано кернов: {session.SamplesCollected} / {session.TotalSamples}   •   Время: {sec / 60:00}:{sec % 60:00}   •   Заряд: {bat}%";
+                        $"Керны: {session.SamplesCollected}/{session.TotalSamples}  •  Время: {sec / 60:00}:{sec % 60:00}  •  Корпус: {hp}%  •  Заряд: {bat}%";
                 }
             }
         }

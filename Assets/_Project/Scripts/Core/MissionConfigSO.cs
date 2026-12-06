@@ -55,7 +55,13 @@ namespace ArtemisRover
         public float stormDuration = 9f;
 
         [Header("Метеориты")]
-        public Vector2 meteorIntervalRange = new Vector2(0.45f, 1.3f);
+        public Vector2 meteorIntervalRange = new Vector2(1.0f, 2.0f);
         public float meteorImpactRadius = 20f;
+
+        [Header("Прочность корпуса (HP)")]
+        public float meteorDamage = 0.022f;
+        public float geyserDamage = 0.09f;
+        public float collisionDamage = 0.12f;
+        public float criticalHealth = 0.25f;
     }
 }

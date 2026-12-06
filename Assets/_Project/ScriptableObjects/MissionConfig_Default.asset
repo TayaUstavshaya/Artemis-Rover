@@ -44,5 +44,9 @@ MonoBehaviour:
   stormIntervalRange: {x: 55, y: 85}
   stormWarning: 2
   stormDuration: 9
-  meteorIntervalRange: {x: 0.45, y: 1.3}
+  meteorIntervalRange: {x: 1, y: 2}
   meteorImpactRadius: 20
+  meteorDamage: 0.022
+  geyserDamage: 0.09
+  collisionDamage: 0.12
+  criticalHealth: 0.25

@@ -13,8 +13,7 @@ namespace ArtemisRover
     {
         [Header("Источники данных")]
         public RoverController rover;
-        public RoverStatus status;
-        public RoverTools tools;
+        public RoverSystems systems;
         public FuturiftMotionController motion;
         public LunarHapticManager haptics;
         public ExpeditionSessionManager session;
@@ -32,6 +31,8 @@ namespace ArtemisRover
         public Text speedText;
         public GameObject boostBadge;
         public RectTransform horizonLine;
+        public Image healthFill;
+        public Text healthText;
         public Image batteryFill;
         public Text batteryText;
         public Image heatFill;
@@ -177,26 +178,32 @@ namespace ArtemisRover
                 if (boostBadge != null) boostBadge.SetActive(rover.BoostActive);
             }
 
-            if (status != null)
+            if (systems != null)
             {
+                if (healthFill != null)
+                {
+                    healthFill.fillAmount = systems.Health01;
+                    healthFill.color = systems.Health01 <= 0.25f
+                        ? new Color(1f, 0.2f, 0.18f)
+                        : (systems.Health01 <= 0.55f ? new Color(1f, 0.72f, 0.18f) : new Color(0.25f, 0.95f, 0.50f));
+                }
                 if (batteryFill != null)
                 {
-                    batteryFill.fillAmount = status.Battery01;
-                    batteryFill.color = status.Battery01 < 0.2f
+                    batteryFill.fillAmount = systems.Battery01;
+                    batteryFill.color = systems.Battery01 < 0.2f
                         ? new Color(1f, 0.25f, 0.2f)
-                        : (status.InShadow ? new Color(1f, 0.75f, 0.2f) : new Color(0.2f, 0.95f, 0.45f));
+                        : (systems.InShadow ? new Color(1f, 0.75f, 0.2f) : new Color(0.2f, 0.95f, 0.45f));
                 }
                 if (heatFill != null)
                 {
-                    heatFill.fillAmount = status.Heat01;
-                    heatFill.color = status.Overheated
+                    heatFill.fillAmount = systems.Heat01;
+                    heatFill.color = systems.Overheated
                         ? new Color(1f, 0.2f, 0.15f)
-                        : Color.Lerp(new Color(0.25f, 0.8f, 1f), new Color(1f, 0.5f, 0.1f), status.Heat01);
+                        : Color.Lerp(new Color(0.25f, 0.8f, 1f), new Color(1f, 0.5f, 0.1f), systems.Heat01);
                 }
+                if (drillFill != null)
+                    drillFill.fillAmount = systems.DrillProgress;
             }
-
-            if (tools != null && drillFill != null)
-                drillFill.fillAmount = tools.DrillProgress;
         }
 
         private void UpdateRadar()
@@ -226,13 +233,13 @@ namespace ArtemisRover
             }
 
             // Анимация сонара на радаре
-            if (sonarSweepCircle != null && tools != null)
+            if (sonarSweepCircle != null && systems != null)
             {
-                sonarSweepCircle.gameObject.SetActive(tools.SonarActive);
-                if (tools.SonarActive)
+                sonarSweepCircle.gameObject.SetActive(systems.SonarActive);
+                if (systems.SonarActive)
                 {
                     float s = Mathf.Repeat(Time.time * 0.75f, 1f);
-                    float px = s * (tools.config != null ? tools.config.sonarRange : 55f) / radarRangeMeters * radarRadiusPixels * 2f;
+                    float px = s * (systems.config != null ? systems.config.sonarRange : 55f) / radarRangeMeters * radarRadiusPixels * 2f;
                     sonarSweepCircle.sizeDelta = new Vector2(px, px);
                 }
             }
@@ -299,28 +306,30 @@ namespace ArtemisRover
                 speedText.text = $"{kmh} км/ч";
             }
 
-            if (status != null)
+            if (systems != null)
             {
+                if (healthText != null)
+                    healthText.text = $"КОРПУС (HP): {Mathf.RoundToInt(systems.Health01 * 100f)}%";
                 if (batteryText != null)
-                    batteryText.text = $"ЗАРЯД: {Mathf.RoundToInt(status.Battery01 * 100f)}%";
+                    batteryText.text = $"ЗАРЯД: {Mathf.RoundToInt(systems.Battery01 * 100f)}%";
                 if (solarStateText != null)
-                    solarStateText.text = status.InShadow
+                    solarStateText.text = systems.InShadow
                         ? "ТЕНЬ КРАТЕРА • ФАРЫ ВКЛ"
                         : "СОЛНЕЧНАЯ ЗАРЯДКА";
-            }
 
-            if (tools != null && drillHintText != null)
-            {
-                if (rover != null && !rover.DriveEngaged && rover.input != null && rover.input.Throttle > 0.05f)
-                    drillHintText.text = "ПРИВОД ОТКЛЮЧЁН — ВКЛЮЧИТЕ [D1/D2], РЫЧАГ ИЛИ [F]";
-                else if (tools.DrillActive)
-                    drillHintText.text = $"БУРЕНИЕ КЕРНА: {Mathf.RoundToInt(tools.DrillProgress * 100f)}%";
-                else if (tools.CurrentDrillTarget != null && rover != null && rover.SpeedMetersPerSecond > 2.5f)
-                    drillHintText.text = "ОСТАНОВИТЕСЬ ДЛЯ БУРЕНИЯ";
-                else if (tools.HasDrillTarget)
-                    drillHintText.text = "УДЕРЖИВАЙТЕ [B / SPACE] — БУР";
-                else
-                    drillHintText.text = "СОНАР: [X / E] • БУСТ: [A / SHIFT] • ПРИВОД: [F]";
+                if (drillHintText != null)
+                {
+                    if (rover != null && !rover.DriveEngaged && rover.input != null && rover.input.Throttle > 0.05f)
+                        drillHintText.text = "ПРИВОД ОТКЛЮЧЁН — ВКЛЮЧИТЕ [D1/D2], РЫЧАГ ИЛИ [F]";
+                    else if (systems.DrillActive)
+                        drillHintText.text = $"БУРЕНИЕ КЕРНА: {Mathf.RoundToInt(systems.DrillProgress * 100f)}%";
+                    else if (systems.CurrentDrillTarget != null && rover != null && rover.SpeedMetersPerSecond > 2.5f)
+                        drillHintText.text = "ОСТАНОВИТЕСЬ ДЛЯ БУРЕНИЯ";
+                    else if (systems.HasDrillTarget)
+                        drillHintText.text = "УДЕРЖИВАЙТЕ [B / SPACE] — БУР";
+                    else
+                        drillHintText.text = "СОНАР: [X / E] • БУСТ: [A / SHIFT] • ПРИВОД: [F]";
+                }
             }
 
             if (session != null)
@@ -348,12 +357,17 @@ namespace ArtemisRover
                         alertBannerText.text = "ВСЕ ОБРАЗЦЫ СОБРАНЫ! К ПОСАДОЧНОМУ МОДУЛЮ!";
                         alertBannerText.color = new Color(0.25f, 1f, 0.4f);
                     }
-                    else if (status != null && status.CurrentAlert == AlertType.Overheat)
+                    else if (systems != null && systems.CurrentAlert == AlertType.HullCritical)
+                    {
+                        alertBannerText.text = "КРИТИЧЕСКИЕ ПОВРЕЖДЕНИЯ КОРПУСА!";
+                        alertBannerText.color = new Color(1f, 0.22f, 0.2f);
+                    }
+                    else if (systems != null && systems.CurrentAlert == AlertType.Overheat)
                     {
                         alertBannerText.text = "ПЕРЕГРЕВ СИЛОВОЙ УСТАНОВКИ!";
                         alertBannerText.color = new Color(1f, 0.35f, 0.2f);
                     }
-                    else if (status != null && status.CurrentAlert == AlertType.BatteryCritical)
+                    else if (systems != null && systems.CurrentAlert == AlertType.BatteryCritical)
                     {
                         alertBannerText.text = "КРИТИЧЕСКИЙ РАЗРЯД БАТАРЕИ — НА СВЕТ!";
                         alertBannerText.color = new Color(1f, 0.7f, 0.2f);

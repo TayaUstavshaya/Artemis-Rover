@@ -14,7 +14,7 @@ namespace ArtemisRover
     {
         [Header("Ссылки")]
         public RoverInput input;
-        public RoverStatus status;
+        public RoverSystems systems;
 
         [Header("Подвеска (FL, FR, RL, RR)")]
         public Transform[] wheelAnchors = new Transform[4];
@@ -167,7 +167,7 @@ namespace ArtemisRover
         private void Update()
         {
             bool forwardGear = CurrentGear == DriveGear.DriveLow || CurrentGear == DriveGear.DriveHigh;
-            bool want = ControlEnabled && forwardGear && input != null && input.BoostHeld && (status == null || status.BoostAllowed);
+            bool want = ControlEnabled && forwardGear && input != null && input.BoostHeld && (systems == null || systems.BoostAllowed);
             if (want != BoostActive)
             {
                 BoostActive = want;
@@ -201,7 +201,7 @@ namespace ArtemisRover
             SteerAngle = SteerAngle.Damp(targetSteer, 9f, dt);
 
             // --- продольное ускорение (м/с²) с учётом выбранной передачи R / N / D1 / D2 ---
-            float power = status != null ? status.PowerFactor : 1f;
+            float power = systems != null ? systems.PowerFactor : 1f;
             float accel = 0f;
             if (!ControlEnabled || CurrentGear == DriveGear.Neutral)
             {

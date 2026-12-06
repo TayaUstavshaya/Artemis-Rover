@@ -45,6 +45,12 @@ namespace ArtemisRover.Editor
             // 1. ScriptableObjects
             var motionProfile = CreateOrLoadSO<MotionProfileSO>(SoDir + "/MotionProfile_Default.asset");
             var missionConfig = CreateOrLoadSO<MissionConfigSO>(SoDir + "/MissionConfig_Default.asset");
+            missionConfig.meteorIntervalRange = new Vector2(1.0f, 2.0f);
+            missionConfig.meteorDamage = 0.022f;
+            missionConfig.geyserDamage = 0.09f;
+            missionConfig.collisionDamage = 0.12f;
+            missionConfig.criticalHealth = 0.25f;
+            EditorUtility.SetDirty(missionConfig);
 
             var coreData = CreateOrLoadSO<AnomalyDataSO>(SoDir + "/Anomaly_CoreSample.asset");
             coreData.type = AnomalyType.CoreSample;
@@ -77,7 +83,7 @@ namespace ArtemisRover.Editor
             meteorData.radarColor = new Color(1f, 0.45f, 0.15f);
             meteorData.blipSize = 14f;
             meteorData.visibleOnRadarBeforeScan = true;
-            meteorData.zoneRadius = 52f;
+            meteorData.zoneRadius = 38f;
             EditorUtility.SetDirty(meteorData);
 
             // 2. Текстуры и материалы
@@ -91,6 +97,7 @@ namespace ArtemisRover.Editor
             GameObject geyserPrefab = BuildCryoGeyserPrefab(geyserData, mats);
             GameObject landerPrefab = BuildLandingModulePrefab(missionConfig, mats);
             GameObject[] boulderPrefabs = BuildBoulderPrefabs(mats);
+            GameObject[] decorPrefabs = BuildDecorPrefabs(mats);
 
             // 5. Префаб ровера
             GameObject roverPrefab = BuildRoverPrefab(motionProfile, missionConfig, mats);
@@ -107,7 +114,8 @@ namespace ArtemisRover.Editor
                 landerPrefab,
                 corePrefab,
                 geyserPrefab,
-                boulderPrefabs);
+                boulderPrefabs,
+                decorPrefabs);
 
             // 7. Build Settings
             SetBuildSettings();
@@ -181,9 +189,17 @@ namespace ArtemisRover.Editor
             public Material particleDust;
             public Material particleIce;
             public Material particleSpark;
+            public Material particleSmoke;
             public Material earthMat;
+            public Material earthAtmosphere;
             public Material skybox;
             public Material handGlove;
+            public Material archRock;
+            public Material outpostHull;
+            public Material outpostDark;
+            public Material outpostMetal;
+            public Material outpostAccent;
+            public Material outpostSolar;
         }
 
         private static MatPack CreateMaterials()
@@ -258,13 +274,25 @@ namespace ArtemisRover.Editor
             ConfigureParticleMat(p.particleIce, new Color(0.65f, 0.9f, 1f, 0.65f));
             p.particleSpark = CreateMat(MatDir + "/AR_PartSpark.mat", urpPart);
             ConfigureParticleMat(p.particleSpark, new Color(0.35f, 1f, 0.95f, 0.9f));
+            p.particleSmoke = CreateMat(MatDir + "/AR_PartSmoke.mat", urpPart);
+            ConfigureParticleMat(p.particleSmoke, new Color(0.96f, 0.97f, 0.99f, 0.78f));
 
-            // Земля в небе
+            // Земля в небе (с океанами, материками и облаками)
+            string earthTexPath = TexDir + "/EarthTexture.png";
+            GenerateEarthTexture(earthTexPath);
+            Texture2D earthTex = AssetDatabase.LoadAssetAtPath<Texture2D>(earthTexPath);
             p.earthMat = CreateMat(MatDir + "/AR_Earth.mat", urpLit);
-            p.earthMat.SetColor("_BaseColor", new Color(0.2f, 0.5f, 0.95f));
+            p.earthMat.SetColor("_BaseColor", Color.white);
+            p.earthMat.SetTexture("_BaseMap", earthTex);
+            p.earthMat.SetFloat("_Metallic", 0f);
+            p.earthMat.SetFloat("_Smoothness", 0.22f);
             p.earthMat.EnableKeyword("_EMISSION");
-            p.earthMat.SetColor("_EmissionColor", new Color(0.18f, 0.45f, 0.85f) * 1.1f);
+            p.earthMat.SetTexture("_EmissionMap", earthTex);
+            p.earthMat.SetColor("_EmissionColor", new Color(0.42f, 0.48f, 0.56f));
             EditorUtility.SetDirty(p.earthMat);
+
+            // Полупрозрачное голубое свечение атмосферы Земли
+            p.earthAtmosphere = CreateTransparentUnlit(MatDir + "/AR_EarthAtmosphere.mat", urpUnlit, new Color(0.26f, 0.62f, 1.0f, 0.11f));
 
             // Лунный скайбокс (чёрное звёздное небо)
             p.skybox = CreateLunarSkybox();
@@ -275,6 +303,43 @@ namespace ArtemisRover.Editor
             p.handGlove.SetFloat("_Metallic", 0.08f);
             p.handGlove.SetFloat("_Smoothness", 0.42f);
             EditorUtility.SetDirty(p.handGlove);
+
+            // Материал лунных скальных арок (в тон светло-серому реголиту равнин)
+            p.archRock = CreateMat(MatDir + "/AR_ArchRock.mat", urpLit);
+            p.archRock.SetColor("_BaseColor", new Color(0.58f, 0.58f, 0.60f, 1f));
+            p.archRock.SetTexture("_BaseMap", p.regolithAlbedo);
+            p.archRock.SetTexture("_BumpMap", p.regolithNormal);
+            p.archRock.SetFloat("_BumpScale", 1.1f);
+            p.archRock.SetFloat("_Smoothness", 0.06f);
+            EditorUtility.SetDirty(p.archRock);
+
+            // Материалы лунного аванпоста и научного декора
+            p.outpostHull = CreateMat(MatDir + "/AR_OutpostHull.mat", urpLit);
+            p.outpostHull.SetColor("_BaseColor", new Color(0.86f, 0.87f, 0.90f, 1f));
+            p.outpostHull.SetFloat("_Smoothness", 0.35f);
+            EditorUtility.SetDirty(p.outpostHull);
+
+            p.outpostDark = CreateMat(MatDir + "/AR_OutpostDark.mat", urpLit);
+            p.outpostDark.SetColor("_BaseColor", new Color(0.16f, 0.18f, 0.22f, 1f));
+            p.outpostDark.SetFloat("_Smoothness", 0.25f);
+            EditorUtility.SetDirty(p.outpostDark);
+
+            p.outpostMetal = CreateMat(MatDir + "/AR_OutpostMetal.mat", urpLit);
+            p.outpostMetal.SetColor("_BaseColor", new Color(0.62f, 0.66f, 0.72f, 1f));
+            p.outpostMetal.SetFloat("_Metallic", 0.75f);
+            p.outpostMetal.SetFloat("_Smoothness", 0.55f);
+            EditorUtility.SetDirty(p.outpostMetal);
+
+            p.outpostAccent = CreateMat(MatDir + "/AR_OutpostAccent.mat", urpLit);
+            p.outpostAccent.SetColor("_BaseColor", new Color(0.95f, 0.65f, 0.12f, 1f));
+            p.outpostAccent.SetFloat("_Smoothness", 0.45f);
+            EditorUtility.SetDirty(p.outpostAccent);
+
+            p.outpostSolar = CreateMat(MatDir + "/AR_OutpostSolar.mat", urpLit);
+            p.outpostSolar.SetColor("_BaseColor", new Color(0.08f, 0.24f, 0.58f, 1f));
+            p.outpostSolar.SetFloat("_Metallic", 0.45f);
+            p.outpostSolar.SetFloat("_Smoothness", 0.82f);
+            EditorUtility.SetDirty(p.outpostSolar);
 
             return p;
         }
@@ -417,6 +482,198 @@ namespace ArtemisRover.Editor
             }
         }
 
+        private static void GenerateEarthTexture(string path)
+        {
+            const int w = 1024, h = 512;
+            Texture2D tex = new Texture2D(w, h, TextureFormat.RGBA32, false);
+            Color32[] cols = new Color32[w * h];
+            const float seaLevel = 0.515f;
+
+            for (int y = 0; y < h; y++)
+            {
+                float v = (y + 0.5f) / h;
+                float lat = (v - 0.5f) * Mathf.PI;
+                float cosLat = Mathf.Cos(lat);
+                float sy = Mathf.Sin(lat);
+
+                for (int x = 0; x < w; x++)
+                {
+                    float u = (x + 0.5f) / w;
+                    float lon = u * Mathf.PI * 2f;
+                    float sx = cosLat * Mathf.Cos(lon);
+                    float sz = cosLat * Mathf.Sin(lon);
+
+                    float cont = Fbm3D(sx * 1.85f + 3.1f, sy * 1.85f - 1.4f, sz * 1.85f + 2.7f, 5);
+                    float detail = Fbm3D(sx * 6.5f - 4.2f, sy * 6.5f + 2.3f, sz * 6.5f - 1.9f, 3);
+                    float arid = Fbm3D(sx * 3.2f + 11.4f, sy * 3.2f + 5.1f, sz * 3.2f - 7.3f, 3);
+
+                    Color c;
+                    if (cont <= seaLevel)
+                    {
+                        float depthT = SmoothRange(seaLevel - 0.14f, seaLevel - 0.02f, cont);
+                        float coastT = SmoothRange(seaLevel - 0.045f, seaLevel, cont);
+                        c = Color.Lerp(new Color(0.03f, 0.11f, 0.34f), new Color(0.06f, 0.24f, 0.54f), depthT);
+                        c = Color.Lerp(c, new Color(0.12f, 0.44f, 0.66f), coastT);
+                    }
+                    else
+                    {
+                        float elev = Mathf.Clamp01((cont - seaLevel) / 0.30f);
+                        Color forest = Color.Lerp(new Color(0.14f, 0.38f, 0.19f), new Color(0.32f, 0.46f, 0.23f), detail);
+                        float desertBelt = Mathf.Clamp01(1f - Mathf.Abs(Mathf.Abs(sy) - 0.33f) * 3.4f);
+                        float desertMask = desertBelt * SmoothRange(0.44f, 0.70f, arid);
+                        c = Color.Lerp(forest, new Color(0.68f, 0.58f, 0.38f), desertMask);
+                        if (elev > 0.45f)
+                        {
+                            Color rock = Color.Lerp(new Color(0.46f, 0.42f, 0.36f), new Color(0.88f, 0.91f, 0.95f), SmoothRange(0.68f, 0.92f, elev + (detail - 0.5f) * 0.15f));
+                            c = Color.Lerp(c, rock, SmoothRange(0.45f, 0.72f, elev));
+                        }
+                    }
+
+                    // Мягкие неровные полярные шапки без резкой полигональной границы
+                    float polarMask = SmoothRange(0.83f, 0.94f, Mathf.Abs(sy) + (detail - 0.5f) * 0.16f);
+                    c = Color.Lerp(c, new Color(0.90f, 0.94f, 0.98f), polarMask * 0.92f);
+
+                    // Закрученные облачные фронты (domain-warped 3D FBM)
+                    float wx = Fbm3D(sx * 2.4f + 19.3f, sy * 2.4f, sz * 2.4f - 8.1f, 3) - 0.5f;
+                    float wz = Fbm3D(sx * 2.4f - 6.7f, sy * 2.4f + 14.2f, sz * 2.4f + 3.5f, 3) - 0.5f;
+                    float clouds = Fbm3D((sx + wx * 0.65f) * 3.4f + 31f, (sy * 1.35f) * 3.4f - 12f, (sz + wz * 0.65f) * 3.4f + 17f, 5);
+                    float cloudAlpha = SmoothRange(0.50f, 0.73f, clouds) * 0.88f;
+                    c = Color.Lerp(c, new Color(0.97f, 0.98f, 1.0f), cloudAlpha);
+
+                    cols[y * w + x] = c;
+                }
+            }
+
+            tex.SetPixels32(cols);
+            tex.Apply();
+            File.WriteAllBytes(path, tex.EncodeToPNG());
+            Object.DestroyImmediate(tex);
+            AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceUpdate);
+
+            var imp = AssetImporter.GetAtPath(path) as TextureImporter;
+            if (imp != null)
+            {
+                imp.wrapModeU = TextureWrapMode.Repeat;
+                imp.wrapModeV = TextureWrapMode.Clamp;
+                imp.filterMode = FilterMode.Trilinear;
+                imp.anisoLevel = 8;
+                imp.maxTextureSize = 1024;
+                imp.textureCompression = TextureImporterCompression.CompressedHQ;
+                imp.SaveAndReimport();
+            }
+        }
+
+        private static float SmoothRange(float edge0, float edge1, float x)
+        {
+            float t = Mathf.Clamp01((x - edge0) / (edge1 - edge0));
+            return t * t * (3f - 2f * t);
+        }
+
+        private static float Hash3(int x, int y, int z)
+        {
+            unchecked
+            {
+                uint h = (uint)(x * 374761393 + y * 668265263 + z * 2147483647);
+                h = (h ^ (h >> 13)) * 1274126177u;
+                return ((h ^ (h >> 16)) & 0xFFFFFFu) / 16777215f;
+            }
+        }
+
+        private static float ValueNoise3D(float x, float y, float z)
+        {
+            int ix = Mathf.FloorToInt(x), iy = Mathf.FloorToInt(y), iz = Mathf.FloorToInt(z);
+            float fx = x - ix, fy = y - iy, fz = z - iz;
+            float ux = fx * fx * (3f - 2f * fx);
+            float uy = fy * fy * (3f - 2f * fy);
+            float uz = fz * fz * (3f - 2f * fz);
+
+            float c000 = Hash3(ix, iy, iz),         c100 = Hash3(ix + 1, iy, iz);
+            float c010 = Hash3(ix, iy + 1, iz),     c110 = Hash3(ix + 1, iy + 1, iz);
+            float c001 = Hash3(ix, iy, iz + 1),     c101 = Hash3(ix + 1, iy, iz + 1);
+            float c011 = Hash3(ix, iy + 1, iz + 1), c111 = Hash3(ix + 1, iy + 1, iz + 1);
+
+            float x00 = Mathf.Lerp(c000, c100, ux), x10 = Mathf.Lerp(c010, c110, ux);
+            float x01 = Mathf.Lerp(c001, c101, ux), x11 = Mathf.Lerp(c011, c111, ux);
+            return Mathf.Lerp(Mathf.Lerp(x00, x10, uy), Mathf.Lerp(x01, x11, uy), uz);
+        }
+
+        private static float Fbm3D(float x, float y, float z, int octaves)
+        {
+            float sum = 0f, amp = 0.5f, norm = 0f;
+            for (int i = 0; i < octaves; i++)
+            {
+                sum += ValueNoise3D(x, y, z) * amp;
+                norm += amp;
+                x *= 2.05f;
+                y *= 2.05f;
+                z *= 2.05f;
+                amp *= 0.5f;
+            }
+            return sum / norm;
+        }
+
+        private static Mesh CreateOrLoadSmoothSphereMesh(string assetPath, int lonSegments = 64, int latSegments = 32)
+        {
+            Mesh mesh = AssetDatabase.LoadAssetAtPath<Mesh>(assetPath);
+            if (mesh == null)
+            {
+                mesh = new Mesh { name = "EarthSphereMesh" };
+                AssetDatabase.CreateAsset(mesh, assetPath);
+            }
+            else
+            {
+                mesh.Clear();
+            }
+
+            int stride = lonSegments + 1;
+            int vertCount = stride * (latSegments + 1);
+            Vector3[] verts = new Vector3[vertCount];
+            Vector3[] norms = new Vector3[vertCount];
+            Vector2[] uvs = new Vector2[vertCount];
+            int[] tris = new int[lonSegments * latSegments * 6];
+
+            for (int iy = 0; iy <= latSegments; iy++)
+            {
+                float v = iy / (float)latSegments;
+                float lat = (v - 0.5f) * Mathf.PI;
+                float cosLat = Mathf.Cos(lat);
+                float sinLat = Mathf.Sin(lat);
+
+                for (int ix = 0; ix <= lonSegments; ix++)
+                {
+                    float u = ix / (float)lonSegments;
+                    float lon = u * Mathf.PI * 2f;
+                    Vector3 n = new Vector3(cosLat * Mathf.Cos(lon), sinLat, cosLat * Mathf.Sin(lon));
+                    int idx = iy * stride + ix;
+                    verts[idx] = n * 0.5f;
+                    norms[idx] = n;
+                    uvs[idx] = new Vector2(u, v);
+                }
+            }
+
+            int t = 0;
+            for (int iy = 0; iy < latSegments; iy++)
+            {
+                for (int ix = 0; ix < lonSegments; ix++)
+                {
+                    int a = iy * stride + ix;
+                    int b = a + 1;
+                    int c = a + stride;
+                    int d = c + 1;
+                    tris[t++] = a; tris[t++] = c; tris[t++] = b;
+                    tris[t++] = b; tris[t++] = c; tris[t++] = d;
+                }
+            }
+
+            mesh.vertices = verts;
+            mesh.normals = norms;
+            mesh.uv = uvs;
+            mesh.triangles = tris;
+            mesh.RecalculateBounds();
+            EditorUtility.SetDirty(mesh);
+            return mesh;
+        }
+
         private static float TileableNoise(float u, float v, float scale, float offset)
         {
             float x0 = u * scale + offset, y0 = v * scale + offset;
@@ -442,6 +699,7 @@ namespace ArtemisRover.Editor
                     else if (n.StartsWith("AR_Light")) { arr[i] = mats.lightEmit; changed = true; }
                     else if (n.StartsWith("AR_Core")) { arr[i] = mats.coreEmit; changed = true; }
                     else if (n.StartsWith("AR_Ice")) { arr[i] = mats.iceEmit; changed = true; }
+                    else if (n.StartsWith("AR_RegolithRock")) { arr[i] = mats.archRock; changed = true; }
                 }
                 if (changed) r.sharedMaterials = arr;
             }
@@ -460,10 +718,26 @@ namespace ArtemisRover.Editor
             }
             layer.diffuseTexture = albedo;
             layer.normalMapTexture = normal;
-            layer.tileSize = new Vector2(18f, 18f);
+            layer.tileSize = new Vector2(16f, 16f);
+            layer.diffuseRemapMax = new Color(0.72f, 0.72f, 0.74f, 1f);
             layer.metallic = 0f;
-            layer.smoothness = 0.08f;
+            layer.smoothness = 0.06f;
             EditorUtility.SetDirty(layer);
+
+            string highlandPath = SceneDir + "/LunarHighlandLayer.terrainlayer";
+            TerrainLayer highlandLayer = AssetDatabase.LoadAssetAtPath<TerrainLayer>(highlandPath);
+            if (highlandLayer == null)
+            {
+                highlandLayer = new TerrainLayer();
+                AssetDatabase.CreateAsset(highlandLayer, highlandPath);
+            }
+            highlandLayer.diffuseTexture = albedo;
+            highlandLayer.normalMapTexture = normal;
+            highlandLayer.tileSize = new Vector2(26f, 26f);
+            highlandLayer.diffuseRemapMax = new Color(1.05f, 1.04f, 1.0f, 1f);
+            highlandLayer.metallic = 0f;
+            highlandLayer.smoothness = 0.09f;
+            EditorUtility.SetDirty(highlandLayer);
 
             string tdPath = SceneDir + "/LunarTerrainData.asset";
             TerrainData td = AssetDatabase.LoadAssetAtPath<TerrainData>(tdPath);
@@ -475,21 +749,34 @@ namespace ArtemisRover.Editor
 
             const int res = 257;
             const float worldSize = 500f;
-            const float maxH = 60f;
+            const float maxH = 95f;
             td.heightmapResolution = res;
             td.size = new Vector3(worldSize, maxH, worldSize);
-            td.terrainLayers = new[] { layer };
+            td.terrainLayers = new[] { layer, highlandLayer };
 
             float[,] heights = new float[res, res];
 
-            // Кратеры (x, z в мировых координатах относительно центра (-250..250 -> смещение на 250))
-            // Центр сцены (250, 250) — ровная площадка старта и посадочного модуля
+            // Основные и декоративные лунные кратеры
+            // Центр сцены (0, 0) и площадка модуля (-24, 16) — ровная зона посадки
             (float cx, float cz, float rad, float depth, float rim)[] craters =
             {
-                ( 95f,  110f, 44f, 11f, 3.2f), // глубокий кратер с тенью №1
-                (-105f,  85f, 46f, 12f, 3.4f), // глубокий кратер с тенью №2
-                (  65f, -110f, 32f, 5.5f, 2.2f),
-                ( -80f, -100f, 30f, 5.0f, 2.0f)
+                (  95f,  110f, 44f, 11.0f, 3.2f), // глубокий кратер с тенью №1
+                ( -105f,  85f, 46f, 12.0f, 3.4f), // глубокий кратер с тенью №2
+                (   65f, -110f, 32f, 5.5f, 2.2f),
+                (  -80f, -100f, 30f, 5.0f, 2.0f),
+                // Декоративные кратеры для рельефа лунной равнины
+                (  -12f,   92f, 20f, 2.4f, 1.1f),
+                (  118f,  -12f, 24f, 2.8f, 1.2f),
+                ( -128f,  -14f, 22f, 2.6f, 1.1f),
+                (   18f, -118f, 19f, 2.2f, 1.0f),
+                (   54f,   16f, 13f, 1.5f, 0.7f),
+                (  -58f,  -28f, 14f, 1.7f, 0.8f),
+                (  135f,   58f, 21f, 2.4f, 1.1f),
+                (  -48f,  128f, 18f, 2.0f, 0.9f),
+                (   42f,  -56f, 15f, 1.6f, 0.7f),
+                (  -92f,   32f, 17f, 1.8f, 0.8f),
+                (   84f,  -46f, 16f, 1.9f, 0.8f),
+                (   14f,   62f, 12f, 1.3f, 0.6f)
             };
 
             // Трамплины (позиция, направление, длина, ширина, высота)
@@ -509,11 +796,11 @@ namespace ArtemisRover.Editor
                     // Базовые лунные холмы + микронеровности
                     float n1 = Mathf.PerlinNoise((wx + 400f) * 0.008f, (wz + 400f) * 0.008f);
                     float n2 = Mathf.PerlinNoise((wx + 120f) * 0.032f, (wz + 120f) * 0.032f);
-                    float hMeters = 14f + (n1 - 0.5f) * 8f + (n2 - 0.5f) * 1.4f;
+                    float hMeters = 14f + (n1 - 0.5f) * 8f + (n2 - 0.5f) * 1.6f;
 
-                    // Плоская зона у старта (0, 0)
+                    // Ровная зона у старта ровера (0, 0) и посадочной площадки (-24, 16)
                     float dOrigin = Mathf.Sqrt(wx * wx + wz * wz);
-                    float flatMask = Mathf.SmoothStep(24f, 52f, dOrigin);
+                    float flatMask = Mathf.SmoothStep(36f, 64f, dOrigin);
                     hMeters = Mathf.Lerp(14f, hMeters, flatMask);
 
                     // Кратеры
@@ -555,12 +842,23 @@ namespace ArtemisRover.Editor
                         }
                     }
 
-                    // Бортик по краям карты (чтобы не выехать за границу 250 м)
-                    float edge = Mathf.Max(Mathf.Abs(wx), Mathf.Abs(wz));
-                    if (edge > 215f)
+                    // Круговой горный вал мега-кратера по краям карты (естественные границы арены)
+                    if (dOrigin > 164f)
                     {
-                        float t = Mathf.Clamp01((edge - 215f) / 30f);
-                        hMeters += t * t * 18f;
+                        float rimT = Mathf.Clamp01((dOrigin - 164f) / 82f);
+                        float ridgeA = 1f - Mathf.Abs(2f * Mathf.PerlinNoise((wx + 700f) * 0.017f, (wz + 700f) * 0.017f) - 1f);
+                        float ridgeB = 1f - Mathf.Abs(2f * Mathf.PerlinNoise((wx + 250f) * 0.042f, (wz + 250f) * 0.042f) - 1f);
+                        float ang = Mathf.Atan2(wz, wx);
+                        float angularPeaks = 0.65f + 0.35f * Mathf.Sin(ang * 7f + 0.5f) * Mathf.Cos(ang * 4f);
+                        hMeters += Mathf.Pow(rimT, 1.5f) * (26f + (ridgeA * 0.65f + ridgeB * 0.35f) * 54f * angularPeaks);
+                    }
+
+                    // Дополнительный защитный барьер у самого края карты (250 м)
+                    float edge = Mathf.Max(Mathf.Abs(wx), Mathf.Abs(wz));
+                    if (edge > 232f)
+                    {
+                        float et = Mathf.Clamp01((edge - 232f) / 18f);
+                        hMeters += et * et * 20f;
                     }
 
                     heights[iz, ix] = Mathf.Clamp01(hMeters / maxH);
@@ -568,6 +866,27 @@ namespace ArtemisRover.Editor
             }
 
             td.SetHeights(0, 0, heights);
+
+            // Сплат-карта из 2 слоёв: тёмный базальт равнин vs светлый реголит валов и гор
+            const int alphaRes = 256;
+            td.alphamapResolution = alphaRes;
+            float[,,] splat = new float[alphaRes, alphaRes, 2];
+            for (int az = 0; az < alphaRes; az++)
+            {
+                float nz = az / (float)(alphaRes - 1);
+                for (int ax = 0; ax < alphaRes; ax++)
+                {
+                    float nx = ax / (float)(alphaRes - 1);
+                    float hNorm = td.GetInterpolatedHeight(nx, nz) / maxH;
+                    float steep = td.GetSteepness(nx, nz) / 45f;
+                    float patch = Mathf.PerlinNoise(nx * 14f + 5f, nz * 14f + 9f);
+                    float highland = Mathf.Clamp01((hNorm - 0.17f) * 4.5f + steep * 0.55f + (patch - 0.48f) * 0.6f);
+                    splat[az, ax, 0] = 1f - highland;
+                    splat[az, ax, 1] = highland;
+                }
+            }
+            td.SetAlphamaps(0, 0, splat);
+
             EditorUtility.SetDirty(td);
             return td;
         }
@@ -658,16 +977,20 @@ namespace ArtemisRover.Editor
             model.name = "Model";
             OverrideModelMaterials(model, mats);
 
-            var bodyCol = root.AddComponent<BoxCollider>();
+            // Посадочная платформа (LandingPadBase) остаётся на Луне, а корабль (LanderShip) улетает в финале
+            Transform shipTr = model.transform.Find("LanderShip");
+            if (shipTr == null) shipTr = model.transform;
+
+            var bodyCol = shipTr.gameObject.AddComponent<BoxCollider>();
             bodyCol.center = new Vector3(0f, 2.7f, 0f);
             bodyCol.size = new Vector3(4.2f, 4.5f, 4.2f);
 
             var padBox = root.AddComponent<BoxCollider>();
-            padBox.center = new Vector3(0f, 0.05f, 0f);
-            padBox.size = new Vector3(11f, 0.14f, 11f);
+            padBox.center = new Vector3(0f, 0.07f, 0f);
+            padBox.size = new Vector3(11.5f, 0.16f, 11.5f);
 
             var lightGo = new GameObject("BeaconLight");
-            lightGo.transform.SetParent(root.transform, false);
+            lightGo.transform.SetParent(shipTr, false);
             lightGo.transform.localPosition = new Vector3(0f, 6.8f, 0f);
             Light lt = lightGo.AddComponent<Light>();
             lt.type = LightType.Point;
@@ -675,7 +998,7 @@ namespace ArtemisRover.Editor
             lt.color = new Color(1f, 0.65f, 0.2f);
             lt.intensity = 2.5f;
 
-            // Световой столб эвакуации
+            // Световой столб эвакуации (остаётся над посадочной площадкой)
             GameObject beam = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
             beam.name = "ExtractionBeam";
             beam.transform.SetParent(root.transform, false);
@@ -685,30 +1008,30 @@ namespace ArtemisRover.Editor
             beam.GetComponent<MeshRenderer>().sharedMaterial = mats.extractionBeam;
             beam.SetActive(false);
 
-            // Реактивный шлейф и свет для финальной катсцены старта
+            // Реактивный шлейф (белый дым) и свет для финальной катсцены старта
             var exhaustGo = new GameObject("LaunchExhaust");
-            exhaustGo.transform.SetParent(model.transform, false);
-            exhaustGo.transform.localPosition = new Vector3(0f, 0.35f, 0f);
-            ParticleSystem exhaustPs = ConfigurePlumeParticles(exhaustGo, mats.particleSpark, 12f, 90f, 1.1f);
+            exhaustGo.transform.SetParent(shipTr, false);
+            exhaustGo.transform.localPosition = new Vector3(0f, 0.62f, 0f);
+            ParticleSystem exhaustPs = ConfigurePlumeParticles(exhaustGo, mats.particleSmoke, 12f, 110f, 1.45f);
             exhaustGo.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
             var exMain = exhaustPs.main;
-            exMain.startColor = new Color(1f, 0.65f, 0.2f, 0.85f);
+            exMain.startColor = new Color(1f, 1f, 1f, 0.88f);
 
             var launchLtGo = new GameObject("LaunchLight");
-            launchLtGo.transform.SetParent(model.transform, false);
-            launchLtGo.transform.localPosition = new Vector3(0f, 0.8f, 0f);
+            launchLtGo.transform.SetParent(shipTr, false);
+            launchLtGo.transform.localPosition = new Vector3(0f, 0.85f, 0f);
             Light launchLt = launchLtGo.AddComponent<Light>();
             launchLt.type = LightType.Point;
             launchLt.range = 45f;
             launchLt.intensity = 12f;
-            launchLt.color = new Color(1f, 0.72f, 0.3f);
+            launchLt.color = new Color(1f, 0.93f, 0.80f);
             launchLt.enabled = false;
 
             var zone = root.AddComponent<LandingPadZone>();
             zone.config = config;
             zone.beaconLight = lt;
             zone.extractionBeam = beam;
-            zone.launchRocketVisual = model.transform;
+            zone.launchRocketVisual = shipTr;
             zone.launchExhaust = exhaustPs;
             zone.launchLight = launchLt;
 
@@ -716,6 +1039,62 @@ namespace ArtemisRover.Editor
             GameObject prefab = PrefabUtility.SaveAsPrefabAsset(root, path);
             Object.DestroyImmediate(root);
             return prefab;
+        }
+
+        private static GameObject[] BuildDecorPrefabs(MatPack mats)
+        {
+            string[] names = { "LunarHabitat", "LunarProbe", "CrashedSatellite", "LunarSolarStation", "LunarArchRock" };
+            Vector3[] colCenters =
+            {
+                new Vector3(0f, 1.5f, 0f),
+                new Vector3(0f, 1.0f, 0f),
+                new Vector3(0f, 0.7f, 0f),
+                new Vector3(0f, 0.9f, 0f),
+                Vector3.zero
+            };
+            Vector3[] colSizes =
+            {
+                new Vector3(3.6f, 3.0f, 5.6f),
+                new Vector3(2.2f, 2.0f, 1.8f),
+                new Vector3(4.4f, 1.6f, 2.0f),
+                new Vector3(5.6f, 1.8f, 2.2f),
+                Vector3.zero
+            };
+
+            GameObject[] prefabs = new GameObject[names.Length];
+            for (int i = 0; i < names.Length; i++)
+            {
+                string name = names[i];
+                GameObject root = new GameObject(name);
+                GameObject asset = AssetDatabase.LoadAssetAtPath<GameObject>($"{ModelsDir}/{name}.fbx");
+                GameObject model = null;
+                if (asset != null)
+                {
+                    model = Object.Instantiate(asset, root.transform);
+                    model.name = "Model";
+                    OverrideModelMaterials(model, mats);
+                }
+
+                if (name == "LunarArchRock" && model != null)
+                {
+                    // Проезжаемая арка: MeshCollider по самому мешу, чтобы ровер свободно проезжал снизу
+                    foreach (MeshFilter mf in model.GetComponentsInChildren<MeshFilter>(true))
+                    {
+                        var mc = mf.gameObject.AddComponent<MeshCollider>();
+                        mc.sharedMesh = mf.sharedMesh;
+                    }
+                }
+                else
+                {
+                    var col = root.AddComponent<BoxCollider>();
+                    col.center = colCenters[i];
+                    col.size = colSizes[i];
+                }
+
+                prefabs[i] = PrefabUtility.SaveAsPrefabAsset(root, $"{PrefabDir}/{name}.prefab");
+                Object.DestroyImmediate(root);
+            }
+            return prefabs;
         }
 
         private static GameObject[] BuildBoulderPrefabs(MatPack mats)
@@ -859,10 +1238,10 @@ namespace ArtemisRover.Editor
                 headlights[i] = hl;
             }
 
-            // Точка посадки пилота и XR Origin внутри кокпита
+            // Точка посадки пилота и XR Origin внутри кокпита (спереди спинки кресла, ровно над подушкой)
             var seatAnchor = new GameObject("SeatAnchor");
             seatAnchor.transform.SetParent(root.transform, false);
-            seatAnchor.transform.localPosition = new Vector3(0f, 1.32f, -0.32f);
+            seatAnchor.transform.localPosition = new Vector3(0f, 1.32f, -0.14f);
 
             GameObject xrOriginAsset = AssetDatabase.LoadAssetAtPath<GameObject>(
                 "Assets/Samples/XR Interaction Toolkit/3.6.1/Starter Assets/Prefabs/XR Origin (XR Rig).prefab");
@@ -876,17 +1255,18 @@ namespace ArtemisRover.Editor
             if (xrOriginComp != null)
             {
                 xrOriginComp.RequestedTrackingOriginMode = XROrigin.TrackingOriginMode.Device;
-                xrOriginComp.CameraYOffset = 0.94f;
+                xrOriginComp.CameraYOffset = 0.92f;
             }
             var charCtrl = xrOriginObj.GetComponent<CharacterController>();
             if (charCtrl != null) charCtrl.enabled = false;
 
             Transform camOffset = xrOriginObj.transform.Find("Camera Offset");
             Camera mainCam = null;
+            VRCockpitRig vrRig = null;
             if (camOffset != null)
             {
-                camOffset.localPosition = new Vector3(0f, 0.94f, -0.02f); // уровень глаз в кресле пилота (~2.26м)
-                camOffset.gameObject.AddComponent<DesktopCameraLook>();
+                camOffset.localPosition = new Vector3(0f, 0.92f, 0f); // уровень глаз в кресле пилота (~2.24м)
+                vrRig = camOffset.gameObject.AddComponent<VRCockpitRig>();
 
                 Transform camTr = camOffset.Find("Main Camera");
                 if (camTr != null)
@@ -911,57 +1291,57 @@ namespace ArtemisRover.Editor
 
             // ---- Компоненты на корне ровера ----
             var input = root.AddComponent<RoverInput>();
-            var status = root.AddComponent<RoverStatus>();
+            var systems = root.AddComponent<RoverSystems>();
             var controller = root.AddComponent<RoverController>();
-            var tools = root.AddComponent<RoverTools>();
             var motion = root.AddComponent<FuturiftMotionController>();
             var audio = root.AddComponent<AdaptiveRoverAudio>();
 
             controller.input = input;
-            controller.status = status;
+            controller.systems = systems;
             controller.wheelAnchors = wheelAnchors;
             controller.wheelVisuals = wheelVisuals;
             controller.groundMask = ~((1 << 2) | (1 << 5));
 
-            status.config = missionConfig;
-            status.rover = controller;
-            status.headlights = headlights;
-            status.occlusionMask = ~((1 << 2) | (1 << 5));
-
-            tools.config = missionConfig;
-            tools.input = input;
-            tools.rover = controller;
-            tools.status = status;
-            tools.drillTip = drillTip.transform;
-            tools.drillBit = drillBit;
-            tools.drillBeam = drillBeam;
-            tools.drillSparks = drillSparks;
-            tools.sonarRing = sonarRing;
+            systems.config = missionConfig;
+            systems.input = input;
+            systems.rover = controller;
+            systems.headlights = headlights;
+            systems.occlusionMask = ~((1 << 2) | (1 << 5));
+            systems.drillTip = drillTip.transform;
+            systems.drillBit = drillBit;
+            systems.drillBeam = drillBeam;
+            systems.drillSparks = drillSparks;
+            systems.sonarRing = sonarRing;
 
             motion.telemetrySource = controller;
             motion.profile = motionProfile;
 
             audio.rover = controller;
-            audio.status = status;
-            audio.tools = tools;
+            audio.systems = systems;
 
             // ---- Подключение VR-рук Oculus Hands к контроллерам ----
             if (camOffset != null)
             {
-                SetupControllerHand(camOffset, "Left Controller", "Left Controller Visual",
-                    "Assets/Oculus Hands/Prefabs/Left Hand Model.prefab", false, input, mats.handGlove);
-                SetupControllerHand(camOffset, "Right Controller", "Right Controller Visual",
-                    "Assets/Oculus Hands/Prefabs/Right Hand Model.prefab", true, input, mats.handGlove);
+                Animator leftHandAnim = SetupControllerHand(camOffset, "Left Controller", "Left Controller Visual",
+                    "Assets/Oculus Hands/Prefabs/Left Hand Model.prefab", mats.handGlove);
+                Animator rightHandAnim = SetupControllerHand(camOffset, "Right Controller", "Right Controller Visual",
+                    "Assets/Oculus Hands/Prefabs/Right Hand Model.prefab", mats.handGlove);
+                if (vrRig != null)
+                {
+                    vrRig.roverInput = input;
+                    vrRig.leftHandAnimator = leftHandAnim;
+                    vrRig.rightHandAnimator = rightHandAnim;
+                }
             }
 
             // ---- Диегетический UI приборной панели (CockpitHUD) ----
-            CockpitUIController cockpitUi = BuildCockpitHud(root.transform, mainCam, controller, status, tools, motion, mats);
+            CockpitUIController cockpitUi = BuildCockpitHud(root.transform, mainCam, controller, systems, motion, mats);
 
             // ---- Интерактивный 3D-рычаг передач в кокпите ----
             BuildCockpitGearLever(root.transform, controller, mats);
 
             // ---- Пространственное меню (MenuCanvas) ----
-            MenuUIController menuUi = BuildMenuCanvas(root.transform, mainCam, motion, status);
+            MenuUIController menuUi = BuildMenuCanvas(root.transform, mainCam, motion, systems);
 
             // Перенесём ссылки для быстрого поиска из BuildMainScene через временный маркер-компонент? Нет,
             // они все находятся как прямые компоненты на префабе или GetComponentInChildren!
@@ -977,17 +1357,15 @@ namespace ArtemisRover.Editor
             if (t != null) t.gameObject.SetActive(false);
         }
 
-        private static void SetupControllerHand(
+        private static Animator SetupControllerHand(
             Transform camOffset,
             string controllerName,
             string oldVisualName,
             string handPrefabPath,
-            bool isRightHand,
-            RoverInput roverInput,
             Material gloveMat)
         {
             Transform ctrl = camOffset.Find(controllerName);
-            if (ctrl == null) return;
+            if (ctrl == null) return null;
 
             Transform oldVis = ctrl.Find(oldVisualName);
             if (oldVis != null) oldVis.gameObject.SetActive(false);
@@ -996,7 +1374,7 @@ namespace ArtemisRover.Editor
             if (handPrefab == null)
             {
                 Debug.LogWarning("[ArtemisSceneBuilder] Не найден префаб руки: " + handPrefabPath);
-                return;
+                return null;
             }
 
             GameObject handInst = (GameObject)PrefabUtility.InstantiatePrefab(handPrefab, ctrl);
@@ -1008,11 +1386,7 @@ namespace ArtemisRover.Editor
                 if (gloveMat != null) smr.sharedMaterial = gloveMat;
             }
 
-            var handAnim = handInst.AddComponent<VRHandAnimator>();
-            handAnim.animator = handInst.GetComponent<Animator>();
-            handAnim.controllerTransform = ctrl;
-            handAnim.roverInput = roverInput;
-            handAnim.isRightHand = isRightHand;
+            return handInst.GetComponent<Animator>();
         }
 
         private static void SetLayerRecursive(GameObject go, int layer)
@@ -1024,7 +1398,7 @@ namespace ArtemisRover.Editor
         // ------------------------------------------------------------------ Построение UI кокпита
 
         private static CockpitUIController BuildCockpitHud(
-            Transform roverRoot, Camera cam, RoverController rover, RoverStatus status, RoverTools tools, FuturiftMotionController motion, MatPack mats)
+            Transform roverRoot, Camera cam, RoverController rover, RoverSystems systems, FuturiftMotionController motion, MatPack mats)
         {
             // Физический корпус монитора и опора на торпедо кокпита (чтобы HUD не «висел в воздухе»)
             GameObject hudBacking = GameObject.CreatePrimitive(PrimitiveType.Cube);
@@ -1072,8 +1446,7 @@ namespace ArtemisRover.Editor
 
             var ui = canvasGo.AddComponent<CockpitUIController>();
             ui.rover = rover;
-            ui.status = status;
-            ui.tools = tools;
+            ui.systems = systems;
             ui.motion = motion;
 
             // --- Левый блок: РАДАР ---
@@ -1143,19 +1516,22 @@ namespace ArtemisRover.Editor
             ui.drillHintText = MakeLabel(center, "DrillHint", "СОНАР: [X / E] • БУСТ: [A / SHIFT] • ПРИВОД: [F]", new Vector2(0f, -96f), new Vector2(520f, 30f), 18, TextAnchor.MiddleCenter, new Color(0.75f, 0.9f, 1f));
             ui.drillFill = MakeBar(center, "DrillBar", new Vector2(0f, -132f), new Vector2(460f, 22f), new Color(0.15f, 0.95f, 0.85f));
 
-            // --- Правый блок: Энергия, перегрев, телеметрия Futurift и bHaptics ---
+            // --- Правый блок: Прочность корпуса (HP), энергия, перегрев, телеметрия Futurift и bHaptics ---
             RectTransform right = MakePanel(rt, "RightPanel", new Vector2(420f, 26f), new Vector2(260f, 340f), new Color(0.04f, 0.11f, 0.17f, 0.95f));
-            ui.batteryText = MakeLabel(right, "BatteryTxt", "ЗАРЯД: 100%", new Vector2(0f, 142f), new Vector2(230f, 30f), 19, TextAnchor.MiddleLeft, Color.white);
-            ui.batteryFill = MakeBar(right, "BatteryBar", new Vector2(0f, 114f), new Vector2(230f, 20f), new Color(0.2f, 0.95f, 0.45f));
-            ui.solarStateText = MakeLabel(right, "SolarTxt", "СОЛНЕЧНАЯ ЗАРЯДКА", new Vector2(0f, 84f), new Vector2(230f, 26f), 15, TextAnchor.MiddleLeft, new Color(1f, 0.85f, 0.35f));
+            ui.healthText = MakeLabel(right, "HealthTxt", "КОРПУС (HP): 100%", new Vector2(0f, 148f), new Vector2(230f, 26f), 18, TextAnchor.MiddleLeft, Color.white);
+            ui.healthFill = MakeBar(right, "HealthBar", new Vector2(0f, 124f), new Vector2(230f, 18f), new Color(0.25f, 0.95f, 0.50f));
 
-            MakeLabel(right, "HeatLbl", "ТЕМПЕРАТУРА", new Vector2(0f, 50f), new Vector2(230f, 26f), 16, TextAnchor.MiddleLeft, new Color(0.85f, 0.85f, 0.9f));
-            ui.heatFill = MakeBar(right, "HeatBar", new Vector2(0f, 26f), new Vector2(230f, 16f), new Color(0.25f, 0.8f, 1f));
+            ui.batteryText = MakeLabel(right, "BatteryTxt", "ЗАРЯД: 100%", new Vector2(0f, 94f), new Vector2(230f, 24f), 17, TextAnchor.MiddleLeft, Color.white);
+            ui.batteryFill = MakeBar(right, "BatteryBar", new Vector2(0f, 72f), new Vector2(230f, 16f), new Color(0.2f, 0.95f, 0.45f));
+            ui.solarStateText = MakeLabel(right, "SolarTxt", "СОЛНЕЧНАЯ ЗАРЯДКА", new Vector2(0f, 48f), new Vector2(230f, 22f), 14, TextAnchor.MiddleLeft, new Color(1f, 0.85f, 0.35f));
+
+            MakeLabel(right, "HeatLbl", "ТЕМПЕРАТУРА", new Vector2(0f, 22f), new Vector2(230f, 22f), 15, TextAnchor.MiddleLeft, new Color(0.85f, 0.85f, 0.9f));
+            ui.heatFill = MakeBar(right, "HeatBar", new Vector2(0f, 2f), new Vector2(230f, 14f), new Color(0.25f, 0.8f, 1f));
 
             // Компактный отладочный виджет
-            RectTransform dbg = MakePanel(right, "DebugBox", new Vector2(0f, -72f), new Vector2(236f, 146f), new Color(0.01f, 0.04f, 0.07f, 0.95f));
-            ui.debugTelemetryText = MakeLabel(dbg, "DebugFuturift", "FUTURIFT: ...", new Vector2(0f, 22f), new Vector2(220f, 82f), 16, TextAnchor.UpperLeft, new Color(0.6f, 0.95f, 0.7f));
-            ui.debugHapticText = MakeLabel(dbg, "DebugHaptic", "bHaptics: ...", new Vector2(0f, -42f), new Vector2(220f, 40f), 16, TextAnchor.MiddleLeft, new Color(0.75f, 0.85f, 0.95f));
+            RectTransform dbg = MakePanel(right, "DebugBox", new Vector2(0f, -88f), new Vector2(236f, 132f), new Color(0.01f, 0.04f, 0.07f, 0.95f));
+            ui.debugTelemetryText = MakeLabel(dbg, "DebugFuturift", "FUTURIFT: ...", new Vector2(0f, 18f), new Vector2(220f, 76f), 15, TextAnchor.UpperLeft, new Color(0.6f, 0.95f, 0.7f));
+            ui.debugHapticText = MakeLabel(dbg, "DebugHaptic", "bHaptics: ...", new Vector2(0f, -38f), new Vector2(220f, 36f), 15, TextAnchor.MiddleLeft, new Color(0.75f, 0.85f, 0.95f));
 
             // --- Нижняя строка быстрых действий в кокпите (Пауза / На колёса / Начать заново) ---
             Button btnCockpitPause = MakeButton(rt, "BtnCockpitPause", "ПАУЗА / МЕНЮ", new Vector2(-340f, -182f), new Vector2(280f, 44f), new Color(0.16f, 0.24f, 0.34f));
@@ -1228,14 +1604,14 @@ namespace ArtemisRover.Editor
 
         // ------------------------------------------------------------------ Построение World Space Меню
 
-        private static MenuUIController BuildMenuCanvas(Transform roverRoot, Camera cam, FuturiftMotionController motion, RoverStatus status)
+        private static MenuUIController BuildMenuCanvas(Transform roverRoot, Camera cam, FuturiftMotionController motion, RoverSystems systems)
         {
             GameObject canvasGo = new GameObject("MenuCanvas");
             canvasGo.transform.SetParent(roverRoot, false);
             // Внутри кокпита перед CockpitHUD (чётко виден в обоих глазах VR без перекрытия HUD)
-            canvasGo.transform.localPosition = new Vector3(0f, 2.26f, 0.62f);
+            canvasGo.transform.localPosition = new Vector3(0f, 2.24f, 0.68f);
             canvasGo.transform.localRotation = Quaternion.Euler(4f, 0f, 0f);
-            canvasGo.transform.localScale = Vector3.one * 0.00056f;
+            canvasGo.transform.localScale = Vector3.one * 0.00054f;
 
             Canvas c = canvasGo.AddComponent<Canvas>();
             c.renderMode = RenderMode.WorldSpace;
@@ -1263,7 +1639,7 @@ namespace ArtemisRover.Editor
 
             var menu = canvasGo.AddComponent<MenuUIController>();
             menu.motion = motion;
-            menu.status = status;
+            menu.systems = systems;
             menu.canvasRoot = contentGo;
             menu.backdropImage = bg;
 
@@ -1370,7 +1746,8 @@ namespace ArtemisRover.Editor
             GameObject landerPrefab,
             GameObject corePrefab,
             GameObject geyserPrefab,
-            GameObject[] boulderPrefabs)
+            GameObject[] boulderPrefabs,
+            GameObject[] decorPrefabs)
         {
             var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
 
@@ -1389,13 +1766,26 @@ namespace ArtemisRover.Editor
             sun.shadows = LightShadows.Soft;
             sunGo.transform.rotation = Quaternion.Euler(missionConfig.sunElevation, missionConfig.sunAzimuth, 0f);
 
-            // Земля в лунном небе
-            GameObject earth = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-            earth.name = "EarthInSky";
-            earth.transform.position = new Vector3(-280f, 310f, 520f);
-            earth.transform.localScale = Vector3.one * 38f;
-            Object.DestroyImmediate(earth.GetComponent<Collider>());
-            earth.GetComponent<MeshRenderer>().sharedMaterial = mats.earthMat;
+            // Земля в лунном небе (высокополигональная сфера, обращённая материками к Луне, + дымка атмосферы)
+            Mesh earthMesh = CreateOrLoadSmoothSphereMesh(SceneDir + "/EarthSphereMesh.asset", 64, 32);
+            GameObject earth = new GameObject("EarthInSky");
+            earth.transform.position = new Vector3(-260f, 280f, 500f);
+            earth.transform.rotation = Quaternion.Euler(-22f, -40f, 18f);
+            earth.transform.localScale = Vector3.one * 48f;
+            earth.AddComponent<MeshFilter>().sharedMesh = earthMesh;
+            var earthMr = earth.AddComponent<MeshRenderer>();
+            earthMr.sharedMaterial = mats.earthMat;
+            earthMr.shadowCastingMode = ShadowCastingMode.Off;
+            earthMr.receiveShadows = false;
+
+            GameObject atmo = new GameObject("AtmosphereHalo");
+            atmo.transform.SetParent(earth.transform, false);
+            atmo.transform.localScale = Vector3.one * 1.045f;
+            atmo.AddComponent<MeshFilter>().sharedMesh = earthMesh;
+            var atmoMr = atmo.AddComponent<MeshRenderer>();
+            atmoMr.sharedMaterial = mats.earthAtmosphere;
+            atmoMr.shadowCastingMode = ShadowCastingMode.Off;
+            atmoMr.receiveShadows = false;
 
             // Global Volume из существующего профиля URP
             var volProfile = AssetDatabase.LoadAssetAtPath<VolumeProfile>("Assets/Settings/SampleSceneProfile.asset");
@@ -1432,15 +1822,14 @@ namespace ArtemisRover.Editor
 
             var roverCtrl = roverObj.GetComponent<RoverController>();
             var roverInput = roverObj.GetComponent<RoverInput>();
-            var roverStatus = roverObj.GetComponent<RoverStatus>();
-            var roverTools = roverObj.GetComponent<RoverTools>();
+            var roverSystems = roverObj.GetComponent<RoverSystems>();
             var motionCtrl = roverObj.GetComponent<FuturiftMotionController>();
             var cockpitUi = roverObj.GetComponentInChildren<CockpitUIController>(true);
             var menuUi = roverObj.GetComponentInChildren<MenuUIController>(true);
             Transform seatAnchor = roverObj.transform.Find("SeatAnchor");
             Transform xrOrigin = seatAnchor != null ? seatAnchor.Find("XR Origin (XR Rig)") : null;
 
-            roverStatus.sun = sun;
+            roverSystems.sun = sun;
             landingZone.rover = roverCtrl;
 
             // [bhaptics] prefab
@@ -1503,62 +1892,176 @@ namespace ArtemisRover.Editor
 
             // 2 метеоритные зоны
             GameObject meteorsParent = new GameObject("MeteorZones");
-            MeteorZone[] meteorZones =
+            LunarHazardZone[] meteorZones =
             {
                 CreateMeteorZone(meteorsParent.transform, "MeteorZone_North", SampleTerrainPos(terrain, 8f, 130f), meteorData, missionConfig, roverCtrl, mats.particleSpark),
-                CreateMeteorZone(meteorsParent.transform, "MeteorZone_SouthWest", SampleTerrainPos(terrain, -85f, -72f), meteorData, missionConfig, roverCtrl, mats.particleSpark)
+                CreateMeteorZone(meteorsParent.transform, "MeteorZone_SouthWest", SampleTerrainPos(terrain, -116f, -24f), meteorData, missionConfig, roverCtrl, mats.particleSpark)
             };
 
-            // 36 валунов (избегая старта, модуля, кернов и гейзеров)
+            // Каменные кластеры + россыпь лунных камней (~110 камней; мелкие без коллайдеров)
             GameObject rocksParent = new GameObject("Boulders");
             var rng = new System.Random(2026);
-            int placed = 0, guard = 0;
-            while (placed < 36 && guard < 400)
+            int placedRocks = 0, clusters = 0, guard = 0;
+
+            bool IsSpotClear(Vector2 pt)
+            {
+                if (pt.magnitude < 16f) return false;
+                if ((pt - new Vector2(-24f, 16f)).magnitude < 17f) return false;
+                if ((pt - new Vector2(-36f, 26f)).magnitude < 8f) return false;
+                foreach (var sc in sampleCoords) if ((pt - sc).magnitude < 9f) return false;
+                foreach (var gc in geyserCoords) if ((pt - gc).magnitude < 8f) return false;
+                return true;
+            }
+
+            void SpawnRock(Vector2 pt, float scale)
+            {
+                GameObject bObj = (GameObject)PrefabUtility.InstantiatePrefab(boulderPrefabs[placedRocks % boulderPrefabs.Length], rocksParent.transform);
+                bObj.transform.position = SampleTerrainPos(terrain, pt.x, pt.y) + Vector3.down * 0.14f;
+                bObj.transform.rotation = Quaternion.Euler(
+                    (float)(rng.NextDouble() * 14.0 - 7.0),
+                    (float)rng.NextDouble() * 360f,
+                    (float)(rng.NextDouble() * 14.0 - 7.0));
+                bObj.transform.localScale = Vector3.one * scale;
+                if (scale < 0.65f)
+                {
+                    var col = bObj.GetComponent<Collider>();
+                    if (col != null) col.enabled = false;
+                }
+                placedRocks++;
+            }
+
+            // 18 естественных гряд камней (1 крупный валун + 2..4 малых вокруг)
+            while (clusters < 18 && guard < 600)
+            {
+                guard++;
+                float cx = (float)(rng.NextDouble() * 300.0 - 150.0);
+                float cz = (float)(rng.NextDouble() * 300.0 - 150.0);
+                Vector2 cPt = new Vector2(cx, cz);
+                if (!IsSpotClear(cPt)) continue;
+
+                SpawnRock(cPt, (float)(1.35 + rng.NextDouble() * 0.85));
+                int subCount = 2 + (clusters % 3);
+                for (int s = 0; s < subCount; s++)
+                {
+                    float a = (float)(rng.NextDouble() * System.Math.PI * 2.0);
+                    float d = (float)(1.8 + rng.NextDouble() * 2.8);
+                    Vector2 sp = cPt + new Vector2(Mathf.Cos(a) * d, Mathf.Sin(a) * d);
+                    if (IsSpotClear(sp))
+                        SpawnRock(sp, (float)(0.36 + rng.NextDouble() * 0.44));
+                }
+                clusters++;
+            }
+
+            // Дополнительная россыпь одиночных средних и мелких камней до ~110 шт.
+            guard = 0;
+            while (placedRocks < 110 && guard < 900)
             {
                 guard++;
                 float x = (float)(rng.NextDouble() * 320.0 - 160.0);
                 float z = (float)(rng.NextDouble() * 320.0 - 160.0);
                 Vector2 p = new Vector2(x, z);
-                if (p.magnitude < 18f) continue;
-                if ((p - new Vector2(-24f, 16f)).magnitude < 16f) continue;
-                bool nearSpecial = false;
-                foreach (var sc in sampleCoords) if ((p - sc).magnitude < 9f) nearSpecial = true;
-                foreach (var gc in geyserCoords) if ((p - gc).magnitude < 8f) nearSpecial = true;
-                if (nearSpecial) continue;
-
-                GameObject bObj = (GameObject)PrefabUtility.InstantiatePrefab(boulderPrefabs[placed % boulderPrefabs.Length], rocksParent.transform);
-                bObj.transform.position = SampleTerrainPos(terrain, x, z) + Vector3.down * 0.12f;
-                bObj.transform.rotation = Quaternion.Euler(0f, (float)rng.NextDouble() * 360f, 0f);
-                float scf = (float)(0.85 + rng.NextDouble() * 0.9);
-                bObj.transform.localScale = Vector3.one * scf;
-                placed++;
+                if (!IsSpotClear(p)) continue;
+                float scf = (placedRocks % 3 == 0)
+                    ? (float)(0.78 + rng.NextDouble() * 0.45)
+                    : (float)(0.32 + rng.NextDouble() * 0.28);
+                SpawnRock(p, scf);
             }
+
+            // Автономные зонды, упавшие спутники, солнечные станции и скальные арки по всей Луне
+            GameObject decorParent = new GameObject("LunarExpeditionDecor");
+            if (decorPrefabs != null && decorPrefabs.Length >= 5)
+            {
+                Vector2[] probeCoords =
+                {
+                    new Vector2( 38f,  36f),
+                    new Vector2(-48f,  34f),
+                    new Vector2(-28f, -58f),
+                    new Vector2(118f,  24f),
+                    new Vector2(-120f, 18f)
+                };
+                for (int i = 0; i < probeCoords.Length; i++)
+                {
+                    GameObject pr = (GameObject)PrefabUtility.InstantiatePrefab(decorPrefabs[1], decorParent.transform);
+                    pr.name = $"LunarProbe_{i + 1}";
+                    pr.transform.position = SampleTerrainPos(terrain, probeCoords[i].x, probeCoords[i].y);
+                    pr.transform.rotation = Quaternion.Euler(0f, 35f + i * 75f, 0f);
+                }
+
+                // 3 разбитых орбитальных спутника в разных секторах
+                Vector2[] satCoords = { new Vector2(68f, -76f), new Vector2(-96f, -28f), new Vector2(26f, 128f) };
+                float[] satYaws = { 42f, -125f, 160f };
+                for (int i = 0; i < satCoords.Length; i++)
+                {
+                    GameObject sat = (GameObject)PrefabUtility.InstantiatePrefab(decorPrefabs[2], decorParent.transform);
+                    sat.name = $"CrashedSatellite_{i + 1}";
+                    sat.transform.position = SampleTerrainPos(terrain, satCoords[i].x, satCoords[i].y);
+                    sat.transform.rotation = Quaternion.Euler(0f, satYaws[i], 0f);
+                }
+
+                // 2 выносные солнечные энергостанции на маршрутах
+                Vector2[] remoteSolarCoords = { new Vector2(58f, 22f), new Vector2(-68f, -42f) };
+                for (int i = 0; i < remoteSolarCoords.Length; i++)
+                {
+                    GameObject ss = (GameObject)PrefabUtility.InstantiatePrefab(decorPrefabs[3], decorParent.transform);
+                    ss.name = $"RemoteSolarStation_{i + 1}";
+                    ss.transform.position = SampleTerrainPos(terrain, remoteSolarCoords[i].x, remoteSolarCoords[i].y);
+                    ss.transform.rotation = Quaternion.Euler(0f, 20f + i * 115f, 0f);
+                }
+
+                // 3 естественные лунные скальные арки (можно проезжать насквозь!)
+                Vector2[] archCoords = { new Vector2(18f, -36f), new Vector2(-62f, 16f), new Vector2(72f, 46f) };
+                float[] archYaws = { 28f, -52f, 65f };
+                for (int i = 0; i < archCoords.Length; i++)
+                {
+                    GameObject arch = (GameObject)PrefabUtility.InstantiatePrefab(decorPrefabs[4], decorParent.transform);
+                    arch.name = $"LunarArchRock_{i + 1}";
+                    arch.transform.position = SampleTerrainPos(terrain, archCoords[i].x, archCoords[i].y) - Vector3.up * 0.2f;
+                    arch.transform.rotation = Quaternion.Euler(0f, archYaws[i], 0f);
+                }
+            }
+
+            // Декоративные кристаллы лунного льда в 2 глубоких теневых кратерах (светятся в свете фар)
+            GameObject iceParent = new GameObject("CraterIceShards");
+            Vector2[] shadowCenters = { new Vector2(95f, 110f), new Vector2(-105f, 85f) };
+            for (int c = 0; c < shadowCenters.Length; c++)
+            {
+                for (int k = 0; k < 8; k++)
+                {
+                    float a = (k / 8f) * Mathf.PI * 2f + c * 0.4f;
+                    float d = 11f + (k % 3) * 6.5f;
+                    float ix = shadowCenters[c].x + Mathf.Cos(a) * d;
+                    float iz = shadowCenters[c].y + Mathf.Sin(a) * d;
+                    Vector3 ipos = SampleTerrainPos(terrain, ix, iz) + Vector3.up * 0.25f;
+                    MakePart(iceParent.transform, $"IceShard_{c + 1}_{k + 1}", PrimitiveType.Cube,
+                        ipos, new Vector3(0.45f, 1.15f + (k % 2) * 0.45f, 0.42f),
+                        mats.iceEmit, new Vector3(16f - k * 3f, a * Mathf.Rad2Deg, 12f), false);
+                }
+            }
+
+            // Лунная база «Артемида» рядом с посадочной площадкой (жилой модуль, вышка, солнце, флаг)
+            BuildArtemisOutpost(terrain, mats, decorPrefabs);
 
             // Менеджеры сцены
             GameObject mgrGo = new GameObject("GameManagers");
             var haptics = mgrGo.AddComponent<LunarHapticManager>();
-            var storm = mgrGo.AddComponent<SeismicStormController>();
             var session = mgrGo.AddComponent<ExpeditionSessionManager>();
 
             haptics.rover = roverCtrl;
 
             var stormDustGo = new GameObject("StormDustParticles");
             stormDustGo.transform.SetParent(mgrGo.transform, false);
-            storm.config = missionConfig;
-            storm.rover = roverCtrl;
-            storm.dustParticles = ConfigurePlumeParticles(stormDustGo, mats.particleDust, 2.2f, 45f, 1.5f);
-            var stormShape = storm.dustParticles.shape;
+            ParticleSystem stormDust = ConfigurePlumeParticles(stormDustGo, mats.particleDust, 2.2f, 45f, 1.5f);
+            var stormShape = stormDust.shape;
             stormShape.shapeType = ParticleSystemShapeType.Box;
             stormShape.scale = new Vector3(24f, 4f, 24f);
 
             session.config = missionConfig;
             session.rover = roverCtrl;
             session.input = roverInput;
-            session.status = roverStatus;
-            session.tools = roverTools;
+            session.systems = roverSystems;
             session.motion = motionCtrl;
             session.haptics = haptics;
-            session.storm = storm;
+            session.stormDustParticles = stormDust;
             session.landingPad = landingZone;
             session.spawnPoint = spawnPoint.transform;
             session.xrOrigin = xrOrigin;
@@ -1589,17 +2092,129 @@ namespace ArtemisRover.Editor
             return new Vector3(wx, t.SampleHeight(new Vector3(wx, 0f, wz)) + t.transform.position.y, wz);
         }
 
+        private static GameObject MakePart(Transform parent, string name, PrimitiveType type, Vector3 pos, Vector3 scale, Material mat, Vector3 euler = default, bool keepCollider = false)
+        {
+            GameObject go = GameObject.CreatePrimitive(type);
+            go.name = name;
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = pos;
+            go.transform.localRotation = Quaternion.Euler(euler);
+            go.transform.localScale = scale;
+            if (!keepCollider)
+            {
+                var col = go.GetComponent<Collider>();
+                if (col != null) Object.DestroyImmediate(col);
+            }
+            go.GetComponent<MeshRenderer>().sharedMaterial = mat;
+            return go;
+        }
+
+        private static void BuildArtemisOutpost(Terrain terrain, MatPack mats, GameObject[] decorPrefabs)
+        {
+            GameObject outpost = new GameObject("ArtemisOutpost");
+
+            // 0. Два жилых/лабораторных модуля «Артемида» (-36, 26) и (-39, 17)
+            if (decorPrefabs != null && decorPrefabs.Length > 0)
+            {
+                GameObject hab = (GameObject)PrefabUtility.InstantiatePrefab(decorPrefabs[0], outpost.transform);
+                hab.name = "LunarHabitat_Main";
+                hab.transform.position = SampleTerrainPos(terrain, -36f, 26f);
+                hab.transform.rotation = Quaternion.Euler(0f, 128f, 0f);
+
+                GameObject lab = (GameObject)PrefabUtility.InstantiatePrefab(decorPrefabs[0], outpost.transform);
+                lab.name = "LunarHabitat_Lab";
+                lab.transform.position = SampleTerrainPos(terrain, -39f, 17f);
+                lab.transform.rotation = Quaternion.Euler(0f, 38f, 0f);
+            }
+
+            // 6 плоских напольных огней подхода к посадочной площадке (низкие диски, без коллайдеров)
+            Vector2 start2 = new Vector2(-7f, 5f);
+            Vector2 pad2 = new Vector2(-19f, 13f);
+            for (int i = 0; i < 3; i++)
+            {
+                float t = i / 2f;
+                Vector2 mid = Vector2.Lerp(start2, pad2, t);
+                Vector2 perp = new Vector2(-(pad2.y - start2.y), pad2.x - start2.x).normalized * 2.8f;
+                for (int s = -1; s <= 1; s += 2)
+                {
+                    Vector2 lp = mid + perp * s;
+                    Vector3 lpos = SampleTerrainPos(terrain, lp.x, lp.y);
+                    MakePart(outpost.transform, $"ApproachDisc_{i}_{s}", PrimitiveType.Cylinder,
+                        lpos + Vector3.up * 0.02f, new Vector3(0.45f, 0.02f, 0.45f), mats.lightEmit);
+                }
+            }
+
+            // 1. Ретрансляционная вышка связи (-33, 22)
+            Vector3 towerPos = SampleTerrainPos(terrain, -33f, 22f);
+            GameObject tower = new GameObject("CommRelayTower");
+            tower.transform.SetParent(outpost.transform, false);
+            tower.transform.position = towerPos;
+            MakePart(tower.transform, "BasePad", PrimitiveType.Cylinder, new Vector3(0f, 0.15f, 0f), new Vector3(1.8f, 0.15f, 1.8f), mats.outpostDark, default, true);
+            MakePart(tower.transform, "MastLower", PrimitiveType.Cylinder, new Vector3(0f, 2.2f, 0f), new Vector3(0.28f, 2.1f, 0.28f), mats.outpostMetal, default, true);
+            MakePart(tower.transform, "MastUpper", PrimitiveType.Cylinder, new Vector3(0f, 5.1f, 0f), new Vector3(0.14f, 1.2f, 0.14f), mats.outpostMetal);
+            MakePart(tower.transform, "DishArm", PrimitiveType.Cube, new Vector3(0f, 4.4f, 0.25f), new Vector3(0.14f, 0.14f, 0.55f), mats.outpostDark);
+            MakePart(tower.transform, "CommDish", PrimitiveType.Cylinder, new Vector3(0f, 4.55f, 0.55f), new Vector3(1.45f, 0.08f, 1.45f), mats.outpostHull, new Vector3(55f, 18f, 0f));
+            MakePart(tower.transform, "AntennaSpire", PrimitiveType.Cylinder, new Vector3(0f, 6.7f, 0f), new Vector3(0.05f, 0.45f, 0.05f), mats.outpostMetal);
+            MakePart(tower.transform, "BeaconTip", PrimitiveType.Sphere, new Vector3(0f, 7.18f, 0f), Vector3.one * 0.10f, mats.coreEmit);
+
+            // 2. Две солнечные энергостанции базы (-31, 8.5) и (-35, 11.5)
+            Vector2[] solarCoords = { new Vector2(-31f, 8.5f), new Vector2(-35f, 11.5f) };
+            for (int i = 0; i < solarCoords.Length; i++)
+            {
+                if (decorPrefabs != null && decorPrefabs.Length >= 4)
+                {
+                    GameObject ss = (GameObject)PrefabUtility.InstantiatePrefab(decorPrefabs[3], outpost.transform);
+                    ss.name = $"BaseSolarStation_{i + 1}";
+                    ss.transform.position = SampleTerrainPos(terrain, solarCoords[i].x, solarCoords[i].y);
+                    ss.transform.rotation = Quaternion.Euler(0f, 25f + i * 18f, 0f);
+                }
+            }
+
+            // 3. Грузовые контейнеры снабжения у площадки (-17, 22)
+            Vector3[] crateOffsets =
+            {
+                new Vector3(-17.2f, 0f, 22.0f),
+                new Vector3(-15.5f, 0f, 20.8f),
+                new Vector3(-16.5f, 0f, 23.5f)
+            };
+            float[] crateYaws = { 18f, -32f, 45f };
+            for (int i = 0; i < crateOffsets.Length; i++)
+            {
+                Vector3 cPos = SampleTerrainPos(terrain, crateOffsets[i].x, crateOffsets[i].z);
+                GameObject cr = new GameObject($"SupplyCrate_{i + 1}");
+                cr.transform.SetParent(outpost.transform, false);
+                cr.transform.position = cPos;
+                cr.transform.rotation = Quaternion.Euler(0f, crateYaws[i], 0f);
+                MakePart(cr.transform, "Body", PrimitiveType.Cube, new Vector3(0f, 0.55f, 0f), new Vector3(1.25f, 1.1f, 1.25f), mats.outpostHull, default, true);
+                MakePart(cr.transform, "Stripe", PrimitiveType.Cube, new Vector3(0f, 0.75f, 0f), new Vector3(1.29f, 0.18f, 1.29f), mats.outpostAccent);
+                MakePart(cr.transform, "Lid", PrimitiveType.Cube, new Vector3(0f, 1.13f, 0f), new Vector3(1.18f, 0.08f, 1.18f), mats.outpostDark);
+            }
+
+            // 4. Флаг миссии «Артемида» (-16.5, 13.5)
+            GameObject flag = new GameObject("ArtemisFlag");
+            flag.transform.SetParent(outpost.transform, false);
+            flag.transform.position = SampleTerrainPos(terrain, -16.5f, 13.5f);
+            flag.transform.rotation = Quaternion.Euler(0f, 25f, 0f);
+            MakePart(flag.transform, "Base", PrimitiveType.Cylinder, new Vector3(0f, 0.08f, 0f), new Vector3(0.45f, 0.08f, 0.45f), mats.outpostDark);
+            MakePart(flag.transform, "Pole", PrimitiveType.Cylinder, new Vector3(0f, 1.65f, 0f), new Vector3(0.06f, 1.65f, 0.06f), mats.outpostMetal, default, true);
+            MakePart(flag.transform, "Crossbar", PrimitiveType.Cylinder, new Vector3(0.65f, 3.18f, 0f), new Vector3(0.04f, 0.68f, 0.04f), mats.outpostMetal, new Vector3(0f, 0f, 90f));
+            MakePart(flag.transform, "Banner", PrimitiveType.Cube, new Vector3(0.66f, 2.75f, 0f), new Vector3(1.28f, 0.78f, 0.03f), mats.outpostHull);
+            MakePart(flag.transform, "EmblemBand", PrimitiveType.Cube, new Vector3(0.66f, 2.75f, 0f), new Vector3(1.30f, 0.22f, 0.035f), mats.outpostSolar);
+            MakePart(flag.transform, "GoldStripe", PrimitiveType.Cube, new Vector3(0.66f, 2.50f, 0f), new Vector3(1.30f, 0.09f, 0.035f), mats.outpostAccent);
+        }
+
         private static void CreateShadowZone(Transform parent, string name, Vector3 pos, float radius)
         {
             GameObject go = new GameObject(name);
             go.transform.SetParent(parent, false);
             go.transform.position = pos;
-            var sz = go.AddComponent<ShadowZone>();
+            var sz = go.AddComponent<LunarHazardZone>();
+            sz.kind = HazardZoneKind.ShadowCrater;
             sz.radius = radius;
             sz.height = 14f;
         }
 
-        private static MeteorZone CreateMeteorZone(
+        private static LunarHazardZone CreateMeteorZone(
             Transform parent, string name, Vector3 pos, AnomalyDataSO data, MissionConfigSO cfg, RoverController rover, Material mat)
         {
             GameObject go = new GameObject(name);
@@ -1626,7 +2241,8 @@ namespace ArtemisRover.Editor
             r.renderMode = ParticleSystemRenderMode.Stretch;
             r.lengthScale = 5f;
 
-            var mz = go.AddComponent<MeteorZone>();
+            var mz = go.AddComponent<LunarHazardZone>();
+            mz.kind = HazardZoneKind.MeteorShower;
             mz.data = data;
             mz.config = cfg;
             mz.rover = rover;

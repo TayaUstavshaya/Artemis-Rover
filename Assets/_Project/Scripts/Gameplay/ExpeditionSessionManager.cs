@@ -18,12 +18,13 @@ namespace ArtemisRover
         [Header("Системы ровера и стенда")]
         public RoverController rover;
         public RoverInput input;
-        public RoverStatus status;
-        public RoverTools tools;
+        public RoverSystems systems;
         public FuturiftMotionController motion;
         public LunarHapticManager haptics;
-        public SeismicStormController storm;
         public LandingPadZone landingPad;
+
+        [Header("Сейсмический шторм")]
+        public ParticleSystem stormDustParticles;
 
         [Header("Точки и объекты мира")]
         public Transform spawnPoint;
@@ -31,10 +32,11 @@ namespace ArtemisRover
         public Transform seatAnchor;
         public CoreSampleAnomaly[] samples;
         public CryoGeyser[] geysers;
-        public MeteorZone[] meteorZones;
+        public LunarHazardZone[] meteorZones;
 
         public SessionState State { get; private set; } = SessionState.MainMenu;
         public bool IsPaused { get; private set; }
+        public bool StormNow { get; private set; }
         public int SamplesCollected { get; private set; }
         public int TotalSamples => samples != null && samples.Length > 0 ? samples.Length : (config != null ? config.sampleCount : 4);
         public float MissionTimeRemaining { get; private set; }
@@ -53,6 +55,11 @@ namespace ArtemisRover
         private Vector3 _initialSpawnPos;
         private Quaternion _initialSpawnRot;
         private Coroutine _cutsceneCoroutine;
+        private bool _stormActive;
+        private float _stormTimer;
+        private float _menuRecenterCheckTimer;
+        private Vector3 _lastCheckedCamPos;
+        private bool _hasCheckedCamPos;
 
         private void Awake()
         {
@@ -115,12 +122,12 @@ namespace ArtemisRover
         private IEnumerator AutoRecenterOnStart()
         {
             float waitXr = 0f;
-            while (!DesktopCameraLook.HasXrTracking && waitXr < 3.0f)
+            while (!VRCockpitRig.HasXrTracking && waitXr < 3.0f)
             {
                 waitXr += Time.unscaledDeltaTime;
                 yield return null;
             }
-            if (!DesktopCameraLook.HasXrTracking) yield break;
+            if (!VRCockpitRig.HasXrTracking) yield break;
 
             float elapsed = 0f;
             while (elapsed < 0.25f)
@@ -132,6 +139,15 @@ namespace ArtemisRover
 
             elapsed = 0f;
             while (elapsed < 0.75f)
+            {
+                elapsed += Time.unscaledDeltaTime;
+                yield return null;
+            }
+            if (State == SessionState.MainMenu)
+                RecenterVROrigin();
+
+            elapsed = 0f;
+            while (elapsed < 1.5f)
             {
                 elapsed += Time.unscaledDeltaTime;
                 yield return null;
@@ -161,10 +177,39 @@ namespace ArtemisRover
             if (IsPaused) return;
             float dt = Time.deltaTime;
 
+            if (State == SessionState.MainMenu && VRCockpitRig.HasXrTracking && xrOrigin != null && seatAnchor != null)
+            {
+                _menuRecenterCheckTimer -= Time.unscaledDeltaTime;
+                if (_menuRecenterCheckTimer <= 0f)
+                {
+                    _menuRecenterCheckTimer = 0.5f;
+                    XROrigin origin = xrOrigin.GetComponent<XROrigin>();
+                    if (origin != null && origin.Camera != null)
+                    {
+                        Vector3 camPos = origin.Camera.transform.position;
+                        Vector3 targetEye = seatAnchor.TransformPoint(new Vector3(0f, 0.92f, 0f));
+                        if (_hasCheckedCamPos && (camPos - _lastCheckedCamPos).sqrMagnitude < 0.01f
+                            && (camPos - targetEye).sqrMagnitude > 0.20f)
+                        {
+                            RecenterVROrigin();
+                            camPos = origin.Camera.transform.position;
+                        }
+                        _lastCheckedCamPos = camPos;
+                        _hasCheckedCamPos = true;
+                    }
+                }
+            }
+
             if (State == SessionState.Playing)
             {
                 ElapsedMissionTime += dt;
                 MissionTimeRemaining -= dt;
+                UpdateStorm(dt);
+                if (systems != null && systems.IsDestroyed)
+                {
+                    FinishSession(false, "Корпус ровера разрушен! Критические повреждения обшивки.");
+                    return;
+                }
                 if (MissionTimeRemaining <= 0f)
                 {
                     MissionTimeRemaining = 0f;
@@ -175,6 +220,12 @@ namespace ArtemisRover
             {
                 ElapsedMissionTime += dt;
                 ExtractionTimeRemaining -= dt;
+                UpdateStorm(dt);
+                if (systems != null && systems.IsDestroyed)
+                {
+                    FinishSession(false, "Корпус ровера разрушен! Критические повреждения обшивки.");
+                    return;
+                }
                 if (ExtractionTimeRemaining <= 0f)
                 {
                     ExtractionTimeRemaining = 0f;
@@ -186,6 +237,53 @@ namespace ArtemisRover
                 AutoReturnRemaining -= Time.unscaledDeltaTime;
                 if (AutoReturnRemaining <= 0f)
                     ReturnToMainMenu();
+            }
+        }
+
+        // ---- Сейсмический шторм ----
+
+        private void ResetStorms()
+        {
+            SetStorm(false);
+            Vector2 r = config != null ? config.stormIntervalRange : new Vector2(55f, 85f);
+            _stormTimer = UnityEngine.Random.Range(r.x * 0.6f, r.y * 0.8f);
+        }
+
+        private void UpdateStorm(float dt)
+        {
+            if (config == null || !_stormActive)
+            {
+                if (StormNow) SetStorm(false);
+                return;
+            }
+
+            if (stormDustParticles != null && rover != null && StormNow)
+                stormDustParticles.transform.position = rover.transform.position + Vector3.up * 2f;
+
+            _stormTimer -= dt;
+            if (_stormTimer > 0f) return;
+
+            if (!StormNow)
+            {
+                SetStorm(true);
+                _stormTimer = config.stormDuration;
+            }
+            else
+            {
+                SetStorm(false);
+                _stormTimer = UnityEngine.Random.Range(config.stormIntervalRange.x, config.stormIntervalRange.y);
+            }
+        }
+
+        private void SetStorm(bool on)
+        {
+            if (StormNow == on) return;
+            StormNow = on;
+            RoverEvents.RaiseSeismicStormChanged(on);
+            if (stormDustParticles != null)
+            {
+                if (on) stormDustParticles.Play();
+                else stormDustParticles.Stop(true, ParticleSystemStopBehavior.StopEmitting);
             }
         }
 
@@ -220,7 +318,7 @@ namespace ArtemisRover
             SetPaused(false);
             ResetWorld();
             EnterMainMenu();
-            if (DesktopCameraLook.HasXrTracking)
+            if (VRCockpitRig.HasXrTracking)
                 RecenterVROrigin();
         }
 
@@ -323,7 +421,13 @@ namespace ArtemisRover
             }
             else
             {
-                if (missedLaunchWindow)
+                if (EndReason.Contains("разрушен"))
+                {
+                    SetCutsceneText(
+                        "КРИТИЧЕСКИЕ ПОВРЕЖДЕНИЯ КОРПУСА",
+                        "Обшивка ровера не выдержала перегрузок и опасной среды.\nЗапущена аварийная блокировка — повторите экспедицию!");
+                }
+                else if (missedLaunchWindow)
                 {
                     landingPad?.StartLaunchSequence(false);
                     SetCutsceneText(
@@ -388,9 +492,13 @@ namespace ArtemisRover
         private void ApplyGameplayActive(bool active)
         {
             if (rover != null) rover.ControlEnabled = active;
-            if (status != null) status.IsActive = active;
-            if (tools != null) tools.ToolsEnabled = active;
-            if (storm != null) storm.Active = active;
+            if (systems != null)
+            {
+                systems.IsActive = active;
+                systems.ToolsEnabled = active;
+            }
+            _stormActive = active;
+            if (!active && StormNow) SetStorm(false);
             if (motion != null) motion.SetMotionActive(active);
         }
 
@@ -408,9 +516,8 @@ namespace ArtemisRover
                 rover.SetGear(rover.defaultGear);
             }
             if (input != null) input.ClearInput();
-            if (status != null) status.ResetStatus();
-            if (tools != null) tools.ResetTools();
-            if (storm != null) storm.ResetStorms();
+            if (systems != null) systems.ResetSystems();
+            ResetStorms();
             if (landingPad != null) landingPad.ResetPad();
 
             if (samples != null)
@@ -436,9 +543,9 @@ namespace ArtemisRover
             xrOrigin.position = seatAnchor.position;
             xrOrigin.rotation = seatAnchor.rotation;
 
-            if (!DesktopCameraLook.HasXrTracking)
+            if (!VRCockpitRig.HasXrTracking)
             {
-                DesktopCameraLook look = xrOrigin.GetComponentInChildren<DesktopCameraLook>(true);
+                VRCockpitRig look = xrOrigin.GetComponentInChildren<VRCockpitRig>(true);
                 if (look != null) look.ResetView();
                 return;
             }
@@ -447,8 +554,8 @@ namespace ArtemisRover
             if (origin != null && origin.Camera != null)
             {
                 origin.MatchOriginUpCameraForward(seatAnchor.up, seatAnchor.forward);
-                Vector3 targetEye = seatAnchor.TransformPoint(new Vector3(0f, 0.94f, -0.02f));
-                origin.MoveCameraToWorldLocation(targetEye);
+                Vector3 targetEye = seatAnchor.TransformPoint(new Vector3(0f, 0.92f, 0f));
+                xrOrigin.position += (targetEye - origin.Camera.transform.position);
             }
         }
     }
