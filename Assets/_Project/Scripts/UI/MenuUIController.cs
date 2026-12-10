@@ -106,7 +106,7 @@ namespace ArtemisRover
                 _statusTimer = 0.25f;
                 if (futuriftStatusText != null && motion != null)
                 {
-                    string hb = (haptics != null && haptics.IsAvailable) ? "подключён" : "симуляция";
+                    string hb = haptics != null ? haptics.StatusLabel.ToLowerInvariant() : "симуляция";
                     futuriftStatusText.text =
                         $"Капсула: {motion.ConnectionStatus} (пакетов: {motion.PacketsSent})\n" +
                         $"Углы: P {motion.OutputPitch:+0.0;-0.0;0.0}° / R {motion.OutputRoll:+0.0;-0.0;0.0}°  •  bHaptics: {hb}";

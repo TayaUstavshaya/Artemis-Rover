@@ -389,7 +389,7 @@ namespace ArtemisRover
 
             if (debugHapticText != null)
             {
-                string hw = (haptics != null && haptics.IsAvailable) ? "ON" : "SIM";
+                string hw = haptics != null ? haptics.StatusLabel : "SIM";
                 debugHapticText.text = $"bHaptics [{hw}]: {_lastShownHaptic}";
                 debugHapticText.color = _hapticFlashTimer > 0f
                     ? new Color(0.2f, 1f, 0.85f)
