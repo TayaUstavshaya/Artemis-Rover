@@ -62,7 +62,8 @@ namespace ArtemisRover
         private static readonly Color ColCoreUndetected = new Color(0.25f, 0.75f, 0.55f, 0.55f);
         private static readonly Color ColCoreDetected = new Color(0.15f, 1f, 0.95f, 1f);
         private static readonly Color ColGeyser = new Color(0.45f, 0.75f, 1f, 0.85f);
-        private static readonly Color ColMeteor = new Color(1f, 0.45f, 0.15f, 0.85f);
+        private static readonly Color ColMeteor = new Color(1f, 0.34f, 0.12f, 0.92f);
+        private static readonly Color ColLander = new Color(1f, 0.78f, 0.2f, 1f);
 
         private static readonly Color ColGearOff = new Color(0.10f, 0.16f, 0.22f, 1f);
         private static readonly Color ColGearR = new Color(0.85f, 0.22f, 0.2f, 1f);
@@ -74,6 +75,64 @@ namespace ArtemisRover
         {
             if (blipPrefab != null) blipPrefab.gameObject.SetActive(false);
             if (GetComponent<DesktopGraphicRaycaster>() == null) gameObject.AddComponent<DesktopGraphicRaycaster>();
+            EnsureRadarLegend();
+        }
+
+        private void EnsureRadarLegend()
+        {
+            if (radarContainer == null) return;
+            Transform panel = radarContainer.parent;
+            if (panel == null || panel.Find("RadarLegend") != null) return;
+
+            // Чуть поднимаем диск радара, чтобы внизу панели аккуратно поместилась легенда 2×2.
+            radarContainer.anchoredPosition = new Vector2(0f, 20f);
+            radarContainer.sizeDelta = new Vector2(192f, 192f);
+            radarRadiusPixels = 86f;
+
+            Sprite sprite = blipPrefab != null ? blipPrefab.sprite : null;
+            Font font = samplesText != null ? samplesText.font : (speedText != null ? speedText.font : null);
+
+            GameObject boxGo = new GameObject("RadarLegend", typeof(RectTransform), typeof(Image));
+            boxGo.transform.SetParent(panel, false);
+            RectTransform boxRt = boxGo.GetComponent<RectTransform>();
+            boxRt.anchoredPosition = new Vector2(0f, -124f);
+            boxRt.sizeDelta = new Vector2(244f, 76f);
+            Image bg = boxGo.GetComponent<Image>();
+            bg.sprite = sprite;
+            bg.color = new Color(0.01f, 0.06f, 0.10f, 0.88f);
+            bg.raycastTarget = false;
+
+            AddLegendItem(boxRt, "LegCore",   "Керн",      ColCoreDetected, new Vector2(-106f,  17f), sprite, font);
+            AddLegendItem(boxRt, "LegLander", "Модуль",    ColLander,       new Vector2(  10f,  17f), sprite, font);
+            AddLegendItem(boxRt, "LegGeyser", "Гейзер",    ColGeyser,       new Vector2(-106f, -17f), sprite, font);
+            AddLegendItem(boxRt, "LegMeteor", "Метеориты", ColMeteor,       new Vector2(  10f, -17f), sprite, font);
+        }
+
+        private static void AddLegendItem(
+            RectTransform parent, string name, string label, Color dotColor, Vector2 pos, Sprite sprite, Font font)
+        {
+            GameObject dotGo = new GameObject(name + "_Dot", typeof(RectTransform), typeof(Image));
+            dotGo.transform.SetParent(parent, false);
+            RectTransform dotRt = dotGo.GetComponent<RectTransform>();
+            dotRt.anchoredPosition = pos;
+            dotRt.sizeDelta = new Vector2(12f, 12f);
+            Image dotImg = dotGo.GetComponent<Image>();
+            dotImg.sprite = sprite;
+            dotImg.color = dotColor;
+            dotImg.raycastTarget = false;
+
+            GameObject txtGo = new GameObject(name + "_Lbl", typeof(RectTransform), typeof(Text));
+            txtGo.transform.SetParent(parent, false);
+            RectTransform txtRt = txtGo.GetComponent<RectTransform>();
+            txtRt.anchoredPosition = pos + new Vector2(56f, 0f);
+            txtRt.sizeDelta = new Vector2(96f, 24f);
+            Text t = txtGo.GetComponent<Text>();
+            t.text = label;
+            if (font != null) t.font = font;
+            t.fontSize = 14;
+            t.alignment = TextAnchor.MiddleLeft;
+            t.color = new Color(0.88f, 0.94f, 1f, 0.95f);
+            t.raycastTarget = false;
         }
 
         private void OnEnable()

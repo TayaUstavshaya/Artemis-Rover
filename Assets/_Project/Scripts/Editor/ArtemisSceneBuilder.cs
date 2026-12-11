@@ -190,6 +190,7 @@ namespace ArtemisRover.Editor
             public Material particleIce;
             public Material particleSpark;
             public Material particleSmoke;
+            public Material particleMeteor;
             public Material earthMat;
             public Material earthAtmosphere;
             public Material skybox;
@@ -276,6 +277,8 @@ namespace ArtemisRover.Editor
             ConfigureParticleMat(p.particleSpark, new Color(0.35f, 1f, 0.95f, 0.9f));
             p.particleSmoke = CreateMat(MatDir + "/AR_PartSmoke.mat", urpPart);
             ConfigureParticleMat(p.particleSmoke, new Color(0.96f, 0.97f, 0.99f, 0.78f));
+            p.particleMeteor = CreateMat(MatDir + "/AR_PartMeteor.mat", urpPart);
+            ConfigureParticleMat(p.particleMeteor, new Color(1f, 0.96f, 0.90f, 0.95f));
 
             // Земля в небе (с океанами, материками и облаками)
             string earthTexPath = TexDir + "/EarthTexture.png";
@@ -1894,8 +1897,8 @@ namespace ArtemisRover.Editor
             GameObject meteorsParent = new GameObject("MeteorZones");
             LunarHazardZone[] meteorZones =
             {
-                CreateMeteorZone(meteorsParent.transform, "MeteorZone_North", SampleTerrainPos(terrain, 8f, 130f), meteorData, missionConfig, roverCtrl, mats.particleSpark),
-                CreateMeteorZone(meteorsParent.transform, "MeteorZone_SouthWest", SampleTerrainPos(terrain, -116f, -24f), meteorData, missionConfig, roverCtrl, mats.particleSpark)
+                CreateMeteorZone(meteorsParent.transform, "MeteorZone_North", SampleTerrainPos(terrain, 8f, 130f), meteorData, missionConfig, roverCtrl, mats.particleMeteor),
+                CreateMeteorZone(meteorsParent.transform, "MeteorZone_SouthWest", SampleTerrainPos(terrain, -116f, -24f), meteorData, missionConfig, roverCtrl, mats.particleMeteor)
             };
 
             // Каменные кластеры + россыпь лунных камней (~110 камней; мелкие без коллайдеров)
@@ -2229,7 +2232,9 @@ namespace ArtemisRover.Editor
             main.startLifetime = 0.7f;
             main.startSpeed = 35f;
             main.startSize = 0.28f;
-            main.startColor = new Color(1f, 0.55f, 0.15f);
+            main.startColor = new ParticleSystem.MinMaxGradient(
+                new Color(1f, 0.42f, 0.08f, 0.95f),
+                new Color(1f, 0.16f, 0.05f, 0.95f));
             var em = ps.emission;
             em.rateOverTime = 18f;
             var sh = ps.shape;

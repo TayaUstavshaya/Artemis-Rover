@@ -54,6 +54,7 @@ namespace ArtemisRover
             {
                 if (!MeteorZones.Contains(this)) MeteorZones.Add(this);
                 AnomalyRegistry.Register(this);
+                ApplyMeteorVisualStyle();
                 ResetZone();
             }
         }
@@ -96,6 +97,24 @@ namespace ArtemisRover
             IsDetected = data != null && data.visibleOnRadarBeforeScan;
             _meteorTimer = 1.0f;
             if (meteorParticles != null) meteorParticles.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+        }
+
+        private void ApplyMeteorVisualStyle()
+        {
+            if (meteorParticles == null) return;
+            var main = meteorParticles.main;
+            main.startColor = new ParticleSystem.MinMaxGradient(
+                new Color(1f, 0.42f, 0.08f, 0.95f),
+                new Color(1f, 0.16f, 0.05f, 0.95f));
+
+            var psr = meteorParticles.GetComponent<ParticleSystemRenderer>();
+            if (psr != null && psr.sharedMaterial != null)
+            {
+                // Убираем бирюзово-зелёный оттенок старого материала искр, чтобы метеоры были огненно-оранжевыми.
+                Material inst = psr.material;
+                if (inst.HasProperty("_BaseColor")) inst.SetColor("_BaseColor", new Color(1f, 0.96f, 0.90f, 0.95f));
+                if (inst.HasProperty("_Color")) inst.SetColor("_Color", new Color(1f, 0.96f, 0.90f, 0.95f));
+            }
         }
 
         public void OnScanned(float strength01)
