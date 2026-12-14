@@ -59,8 +59,8 @@ namespace ArtemisRover
         private float _hapticFlashTimer;
         private HapticEvent _lastShownHaptic;
 
-        private static readonly Color ColCoreUndetected = new Color(0.25f, 0.75f, 0.55f, 0.55f);
-        private static readonly Color ColCoreDetected = new Color(0.15f, 1f, 0.95f, 1f);
+        private static readonly Color ColCoreUndetected = new Color(0.22f, 0.78f, 0.36f, 0.72f);
+        private static readonly Color ColCoreDetected = new Color(0.20f, 1f, 0.42f, 1f);
         private static readonly Color ColGeyser = new Color(0.45f, 0.75f, 1f, 0.85f);
         private static readonly Color ColMeteor = new Color(1f, 0.34f, 0.12f, 0.92f);
         private static readonly Color ColLander = new Color(1f, 0.78f, 0.2f, 1f);
